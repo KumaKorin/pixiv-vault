@@ -224,8 +224,18 @@ export const api = {
     ),
   deleteStorage: (id: number) => req<{ ok: boolean }>(`/api/storages/${id}`, { method: 'DELETE' }),
 
-  getJobs: () =>
-    req<{ jobs: SyncJob[]; summary: Array<{ status: string; count: number }> }>('/api/jobs'),
+  getJobs: (page = 1, limit = 20, status?: string) => {
+    const qs = new URLSearchParams({ page: String(page), limit: String(limit) });
+    if (status) qs.set('status', status);
+    return req<{
+      jobs: SyncJob[];
+      running: SyncJob[];
+      total: number;
+      page: number;
+      limit: number;
+      summary: Array<{ status: string; count: number }>;
+    }>(`/api/jobs?${qs.toString()}`);
+  },
   retryJob: (id: number) => req<{ ok: boolean }>(`/api/jobs/${id}/retry`, { method: 'POST' }),
   getSnapshots: () => req<any[]>('/api/snapshots'),
   getSettings: () => req<Record<string, string>>('/api/settings'),

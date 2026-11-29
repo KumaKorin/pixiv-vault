@@ -1267,28 +1267,49 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
     {
       schema: {
         tags: ['Jobs'],
-        summary: 'List sync jobs and status summary',
+        summary: 'List sync jobs with pagination, running jobs, and status summary',
         querystring: {
           type: 'object',
           properties: {
             status: { type: 'string', enum: ['pending', 'running', 'completed', 'failed'] },
-            limit: { type: 'integer', default: 100 },
+            page: { type: 'integer', default: 1 },
+            limit: { type: 'integer', default: 20 },
           },
         },
       },
     },
     async (req) => {
-      const q = req.query as { status?: string; limit?: string };
-      const limit = Math.min(500, Math.max(1, Number(q.limit || 100)));
+      const q = req.query as { status?: string; page?: string; limit?: string };
+      const page = Math.max(1, Number(q.page || 1));
+      const limit = Math.min(200, Math.max(1, Number(q.limit || 20)));
+      const offset = (page - 1) * limit;
+
+      const running = db
+        .prepare("SELECT * FROM sync_jobs WHERE status = 'running' ORDER BY id ASC")
+        .all();
+
+      const whereSql = q.status ? 'WHERE status = ?' : "WHERE status != 'running'";
+      const countRow = (
+        q.status
+          ? db.prepare(`SELECT COUNT(*) as total FROM sync_jobs ${whereSql}`).get(q.status)
+          : db.prepare(`SELECT COUNT(*) as total FROM sync_jobs ${whereSql}`).get()
+      ) as { total: number };
+
       const jobs = q.status
         ? db
-            .prepare('SELECT * FROM sync_jobs WHERE status = ? ORDER BY id DESC LIMIT ?')
-            .all(q.status, limit)
-        : db.prepare('SELECT * FROM sync_jobs ORDER BY id DESC LIMIT ?').all(limit);
+            .prepare(`SELECT * FROM sync_jobs ${whereSql} ORDER BY id DESC LIMIT ? OFFSET ?`)
+            .all(q.status, limit, offset)
+        : db
+            .prepare(
+              `SELECT * FROM sync_jobs ${whereSql} ORDER BY CASE WHEN status = 'pending' THEN 0 WHEN status = 'failed' THEN 1 ELSE 2 END, id DESC LIMIT ? OFFSET ?`
+            )
+            .all(limit, offset);
+
       const summary = db
         .prepare('SELECT status, COUNT(*) as count FROM sync_jobs GROUP BY status')
         .all();
-      return { jobs, summary };
+
+      return { jobs, running, total: countRow.total, page, limit, summary };
     }
   );
 

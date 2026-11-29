@@ -101,6 +101,10 @@ export function SettingsPage() {
   const [storages, setStorages] = useState<StorageBackend[]>([]);
   const [artists, setArtists] = useState<Artist[]>([]);
   const [jobs, setJobs] = useState<SyncJob[]>([]);
+  const [runningJobs, setRunningJobs] = useState<SyncJob[]>([]);
+  const [jobsSummary, setJobsSummary] = useState<Array<{ status: string; count: number }>>([]);
+  const [jobsTotal, setJobsTotal] = useState(0);
+  const [jobsPage, setJobsPage] = useState(1);
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -183,12 +187,20 @@ export function SettingsPage() {
   const [authApiEnabled, setAuthApiEnabled] = useState(false);
   const [authApiKey, setAuthApiKey] = useState('');
 
+  const loadJobs = async (page = jobsPage) => {
+    const j = await api.getJobs(page, 20);
+    setJobs(j.jobs);
+    setRunningJobs(j.running || []);
+    setJobsTotal(j.total || 0);
+    setJobsSummary(j.summary || []);
+  };
+
   const loadAll = async () => {
     const [a, s, ar, j, st, auth] = await Promise.all([
       api.getAccounts(),
       api.getStorages(),
       api.getArtists(),
-      api.getJobs(),
+      api.getJobs(jobsPage, 20),
       api.getSettings(),
       api.getAuthStatus(),
     ]);
@@ -196,6 +208,9 @@ export function SettingsPage() {
     setStorages(s);
     setArtists(ar);
     setJobs(j.jobs);
+    setRunningJobs(j.running || []);
+    setJobsTotal(j.total || 0);
+    setJobsSummary(j.summary || []);
     setSettings(st);
     setAuthWebEnabled(auth.web_auth_enabled);
     setAuthApiEnabled(auth.api_auth_enabled);
@@ -207,14 +222,12 @@ export function SettingsPage() {
 
   useEffect(() => {
     if (tab !== 'jobs') return;
+    loadJobs(jobsPage).catch(() => {});
     const timer = setInterval(() => {
-      api
-        .getJobs()
-        .then((res) => setJobs(res.jobs))
-        .catch(() => {});
+      loadJobs(jobsPage).catch(() => {});
     }, 3000);
     return () => clearInterval(timer);
-  }, [tab]);
+  }, [tab, jobsPage]);
 
   const flash = (msg: string) => {
     setNotice(msg);
@@ -723,69 +736,150 @@ export function SettingsPage() {
             </div>
           </div>
 
-          <div className="space-y-2 rounded-2xl border border-white/10 bg-[#212121] p-5">
-            <div className="mb-2 flex items-center justify-between">
-              <h2 className="font-semibold text-white">最近同步任务队列</h2>
-              <button
-                onClick={loadAll}
-                className="inline-flex items-center gap-1 text-xs text-[#e06e87] hover:underline"
-              >
-                <RefreshCw className="h-3.5 w-3.5" /> 刷新
-              </button>
-            </div>
-            <div className="max-h-[600px] space-y-2 overflow-y-auto pr-1">
-              {jobs.map((j) => (
-                <div
-                  key={j.id}
-                  className="flex items-center justify-between rounded-xl bg-[#121212] p-3 text-xs"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      {j.status === 'failed' ? (
-                        <AlertCircle className="h-4 w-4 text-rose-400" />
-                      ) : j.status === 'completed' ? (
-                        <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                      ) : j.status === 'running' ? (
-                        <RefreshCw className="h-4 w-4 animate-spin text-[#e06e87]" />
-                      ) : (
-                        <Clock className="h-4 w-4 text-amber-400" />
-                      )}
-                      <span className="font-medium text-neutral-200">
-                        #{j.id} [{j.job_type}] {j.target_id}
-                      </span>
-                      <span className="rounded bg-[#212121] px-1.5 py-0.5 text-[10px] text-neutral-300">
-                        {j.status === 'pending'
-                          ? '排队中'
-                          : j.status === 'running'
-                            ? '执行中'
-                            : j.status === 'completed'
-                              ? '已完成'
-                              : '失败'}
-                      </span>
-                      <span className="text-neutral-500">
-                        重试 {j.retry_count}/{j.max_retries}
+          <div className="space-y-4 rounded-2xl border border-white/10 bg-[#212121] p-5">
+            {(() => {
+              const failedCount =
+                jobsSummary.find((s) => s.status === 'failed')?.count ?? 0;
+              const totalCount = jobsSummary.reduce((acc, s) => acc + s.count, 0);
+              const totalJobPages = Math.max(1, Math.ceil(jobsTotal / 20));
+              return (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      <h2 className="font-semibold text-white">任务队列</h2>
+                      <span className="rounded-full bg-[#121212] px-3 py-1 text-xs font-semibold">
+                        <span className="text-rose-400">{failedCount}</span>
+                        <span className="mx-1 text-neutral-500">/</span>
+                        <span className="text-emerald-400">{totalCount}</span>
                       </span>
                     </div>
-                    {j.last_error && (
-                      <div className="mt-1 truncate text-rose-400" title={j.last_error}>
-                        {j.last_error}
+                    <button
+                      onClick={() => loadJobs(jobsPage)}
+                      className="inline-flex items-center gap-1 text-xs text-[#e06e87] hover:underline"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" /> 刷新
+                    </button>
+                  </div>
+
+                  {/* Running Jobs Section */}
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold tracking-wider text-neutral-400 uppercase">
+                      当前执行
+                    </div>
+                    {runningJobs.length === 0 ? (
+                      <div className="rounded-xl bg-[#121212] px-3 py-2.5 text-xs text-neutral-500">
+                        暂无正在执行的任务
                       </div>
+                    ) : (
+                      runningJobs.map((j) => (
+                        <div
+                          key={j.id}
+                          className="flex items-center justify-between rounded-xl border border-[#e06e87]/40 bg-[#121212] p-3 text-xs"
+                        >
+                          <div className="flex items-center gap-2">
+                            <RefreshCw className="h-4 w-4 animate-spin text-[#e06e87]" />
+                            <span className="font-medium text-white">
+                              #{j.id} [{j.job_type}] {j.target_id}
+                            </span>
+                            <span className="rounded bg-[#e06e87]/20 px-1.5 py-0.5 text-[10px] text-[#e06e87]">
+                              执行中
+                            </span>
+                          </div>
+                          <span className="text-neutral-500">
+                            重试 {j.retry_count}/{j.max_retries}
+                          </span>
+                        </div>
+                      ))
                     )}
                   </div>
-                  {j.status === 'failed' && (
-                    <button
-                      onClick={async () => {
-                        await api.retryJob(j.id);
-                        loadAll();
-                      }}
-                      className="ml-3 rounded-lg bg-[#e06e87]/15 px-2.5 py-1 text-[#e06e87] hover:bg-[#e06e87]/25"
-                    >
-                      重试
-                    </button>
+
+                  {/* Pending & History Jobs Section */}
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold tracking-wider text-neutral-400 uppercase">
+                      等待执行与历史记录
+                    </div>
+                    <div className="space-y-2">
+                      {jobs.length === 0 ? (
+                        <div className="rounded-xl bg-[#121212] px-3 py-4 text-center text-xs text-neutral-500">
+                          暂无任务记录
+                        </div>
+                      ) : (
+                        jobs.map((j) => (
+                          <div
+                            key={j.id}
+                            className="flex items-center justify-between rounded-xl bg-[#121212] p-3 text-xs"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                {j.status === 'failed' ? (
+                                  <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+                                ) : j.status === 'completed' ? (
+                                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                                ) : (
+                                  <Clock className="h-4 w-4 shrink-0 text-amber-400" />
+                                )}
+                                <span className="font-medium text-neutral-200">
+                                  #{j.id} [{j.job_type}] {j.target_id}
+                                </span>
+                                <span className="rounded bg-[#212121] px-1.5 py-0.5 text-[10px] text-neutral-300">
+                                  {j.status === 'pending'
+                                    ? '排队中'
+                                    : j.status === 'completed'
+                                      ? '已完成'
+                                      : '失败'}
+                                </span>
+                                <span className="text-neutral-500">
+                                  重试 {j.retry_count}/{j.max_retries}
+                                </span>
+                              </div>
+                              {j.last_error && (
+                                <div className="mt-1 truncate text-rose-400" title={j.last_error}>
+                                  {j.last_error}
+                                </div>
+                              )}
+                            </div>
+                            {j.status === 'failed' && (
+                              <button
+                                onClick={async () => {
+                                  await api.retryJob(j.id);
+                                  loadJobs(jobsPage);
+                                }}
+                                className="ml-3 shrink-0 rounded-lg bg-[#e06e87]/15 px-2.5 py-1 text-[#e06e87] hover:bg-[#e06e87]/25"
+                              >
+                                重试
+                              </button>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Pagination */}
+                  {totalJobPages > 1 && (
+                    <div className="flex items-center justify-between border-t border-white/10 pt-3 text-xs">
+                      <button
+                        disabled={jobsPage <= 1}
+                        onClick={() => setJobsPage((p) => Math.max(1, p - 1))}
+                        className="rounded-lg border border-white/10 bg-[#121212] px-3 py-1 text-white hover:border-[#e06e87] disabled:opacity-40"
+                      >
+                        上一页
+                      </button>
+                      <span className="text-neutral-400">
+                        第 {jobsPage} / {totalJobPages} 页（共 {jobsTotal} 条）
+                      </span>
+                      <button
+                        disabled={jobsPage >= totalJobPages}
+                        onClick={() => setJobsPage((p) => Math.min(totalJobPages, p + 1))}
+                        className="rounded-lg border border-white/10 bg-[#121212] px-3 py-1 text-white hover:border-[#e06e87] disabled:opacity-40"
+                      >
+                        下一页
+                      </button>
+                    </div>
                   )}
-                </div>
-              ))}
-            </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}
