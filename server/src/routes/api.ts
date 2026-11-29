@@ -222,6 +222,7 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
             type: { type: 'string', enum: ['illust', 'manga', 'ugoira', 'novel'] },
             sfw: { type: 'string' },
             bookmarked: { type: 'string' },
+            visibility: { type: 'string', enum: ['public', 'private'] },
             accountId: { type: 'string' },
             sort: {
               type: 'string',
@@ -260,8 +261,14 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
       }
       if (q.bookmarked === '1' || q.bookmarked === 'true') {
         where.push('a.is_bookmarked = 1');
+      } else if (q.bookmarked === '2') {
+        where.push('a.is_bookmarked = 2');
       } else if (q.bookmarked === '0' || q.bookmarked === 'false') {
         where.push('a.is_bookmarked = 0');
+      }
+      if (q.visibility === 'private' || q.visibility === 'public') {
+        where.push('a.bookmark_visibility = ?');
+        params.push(q.visibility);
       }
       if (q.accountId) {
         where.push('a.source_account_id = ?');

@@ -552,7 +552,7 @@ export class PixivClient {
 
   async getUserBookmarksIllust(
     restrict: 'public' | 'private' = 'public',
-    maxPages = 50
+    maxPages = 300
   ): Promise<{ activeIds: string[]; deletedIds: string[]; illusts: PixivIllustInfo[] }> {
     if (this.authType !== 'refresh_token') {
       if (!this.pixivUserId) {
@@ -610,7 +610,7 @@ export class PixivClient {
 
   async getUserBookmarksNovel(
     restrict: 'public' | 'private' = 'public',
-    maxPages = 30
+    maxPages = 150
   ): Promise<{ activeIds: string[]; deletedIds: string[] }> {
     if (this.authType !== 'refresh_token') {
       return { activeIds: [], deletedIds: [] };

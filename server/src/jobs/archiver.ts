@@ -92,7 +92,8 @@ export function markArtworkDeleted(artworkId: string): void {
 export async function archiveIllust(
   artworkId: string,
   accountId?: number | null,
-  overrideStorageId?: number | null
+  overrideStorageId?: number | null,
+  bookmarkVisibility: 'public' | 'private' = 'public'
 ): Promise<void> {
   const { client, accountId: resolvedAccId, storageId: accStorageId } =
     getClientForAccount(accountId);
@@ -225,8 +226,8 @@ export async function archiveIllust(
     INSERT INTO artworks (
       artwork_id, type, artist_id, title, caption, page_count, status,
       tags_json, is_r18, thumb_path, source_account_id, is_bookmarked, bookmark_seq,
-      pixiv_created_at, last_checked_at
-    ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+      bookmark_visibility, pixiv_created_at, last_checked_at
+    ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
     ON CONFLICT(artwork_id) DO UPDATE SET
       title = excluded.title,
       caption = excluded.caption,
@@ -236,8 +237,9 @@ export async function archiveIllust(
       is_r18 = excluded.is_r18,
       thumb_path = COALESCE(excluded.thumb_path, artworks.thumb_path),
       source_account_id = COALESCE(artworks.source_account_id, excluded.source_account_id),
-      is_bookmarked = MAX(artworks.is_bookmarked, excluded.is_bookmarked),
+      is_bookmarked = CASE WHEN excluded.is_bookmarked = 1 THEN 1 ELSE artworks.is_bookmarked END,
       bookmark_seq = COALESCE(artworks.bookmark_seq, excluded.bookmark_seq),
+      bookmark_visibility = CASE WHEN excluded.is_bookmarked = 1 THEN excluded.bookmark_visibility ELSE artworks.bookmark_visibility END,
       last_checked_at = datetime('now')
   `).run(
     illust.artwork_id,
@@ -252,6 +254,7 @@ export async function archiveIllust(
     resolvedAccId,
     accountId ? 1 : 0,
     accountId ? nextSeq : null,
+    bookmarkVisibility,
     illust.created_at
   );
 
@@ -271,7 +274,8 @@ export async function archiveIllust(
 export async function archiveNovel(
   novelId: string,
   accountId?: number | null,
-  overrideStorageId?: number | null
+  overrideStorageId?: number | null,
+  bookmarkVisibility: 'public' | 'private' = 'public'
 ): Promise<void> {
   const { client, accountId: resolvedAccId, storageId: accStorageId } =
     getClientForAccount(accountId);
@@ -324,8 +328,9 @@ export async function archiveNovel(
   db.prepare(`
     INSERT INTO artworks (
       artwork_id, type, artist_id, title, caption, page_count, status,
-      tags_json, is_r18, thumb_path, source_account_id, pixiv_created_at, last_checked_at
-    ) VALUES (?, 'novel', ?, ?, ?, 1, 'active', ?, ?, ?, ?, ?, datetime('now'))
+      tags_json, is_r18, thumb_path, source_account_id, is_bookmarked, bookmark_visibility,
+      pixiv_created_at, last_checked_at
+    ) VALUES (?, 'novel', ?, ?, ?, 1, 'active', ?, ?, ?, ?, ?, ?, ?, datetime('now'))
     ON CONFLICT(artwork_id) DO UPDATE SET
       title = excluded.title,
       caption = excluded.caption,
@@ -333,6 +338,8 @@ export async function archiveNovel(
       tags_json = excluded.tags_json,
       is_r18 = excluded.is_r18,
       thumb_path = COALESCE(excluded.thumb_path, artworks.thumb_path),
+      is_bookmarked = CASE WHEN excluded.is_bookmarked = 1 THEN 1 ELSE artworks.is_bookmarked END,
+      bookmark_visibility = CASE WHEN excluded.is_bookmarked = 1 THEN excluded.bookmark_visibility ELSE artworks.bookmark_visibility END,
       last_checked_at = datetime('now')
   `).run(
     dbId,
@@ -343,6 +350,8 @@ export async function archiveNovel(
     novel.is_r18 ? 1 : 0,
     thumbPath,
     resolvedAccId,
+    accountId ? 1 : 0,
+    bookmarkVisibility,
     novel.created_at
   );
 

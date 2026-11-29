@@ -148,6 +148,20 @@ export function initDatabase(): void {
   if (!artworkCols.some((c) => c.name === 'bookmark_seq')) {
     db.exec('ALTER TABLE artworks ADD COLUMN bookmark_seq INTEGER;');
   }
+  if (!artworkCols.some((c) => c.name === 'bookmark_visibility')) {
+    db.exec("ALTER TABLE artworks ADD COLUMN bookmark_visibility TEXT DEFAULT 'public';");
+  }
+  if (!artworkCols.some((c) => c.name === 'unbookmarked_snapshot_id')) {
+    db.exec('ALTER TABLE artworks ADD COLUMN unbookmarked_snapshot_id INTEGER;');
+  }
+  if (!artworkCols.some((c) => c.name === 'unbookmarked_at')) {
+    db.exec('ALTER TABLE artworks ADD COLUMN unbookmarked_at TEXT;');
+  }
+
+  const jobCols = db.prepare('PRAGMA table_info(sync_jobs)').all() as Array<{ name: string }>;
+  if (!jobCols.some((c) => c.name === 'extra_json')) {
+    db.exec("ALTER TABLE sync_jobs ADD COLUMN extra_json TEXT DEFAULT '{}';");
+  }
 
   const accountCols = db.prepare('PRAGMA table_info(pixiv_accounts)').all() as Array<{ name: string }>;
   if (!accountCols.some((c) => c.name === 'avatar_url')) {

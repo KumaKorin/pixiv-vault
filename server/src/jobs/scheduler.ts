@@ -10,6 +10,7 @@ import {
   migrateStorageFiles,
   upsertArtist,
 } from './archiver.js';
+import { PixivNotFoundError } from '../pixiv/client.js';
 import { sendFailureWebhook } from './webhook.js';
 
 let workerRunning = false;
@@ -20,7 +21,8 @@ export function enqueueJob(
   jobType: 'artwork' | 'novel' | 'baseline' | 'artist' | 'migrate',
   targetId: string,
   accountId?: number | null,
-  storageId?: number | null
+  storageId?: number | null,
+  extra?: Record<string, unknown>
 ): number {
   const existing = db
     .prepare(
@@ -33,10 +35,17 @@ export function enqueueJob(
   const maxRetries = Number(getSetting('max_retries', '3'));
   const res = db
     .prepare(`
-      INSERT INTO sync_jobs (job_type, target_id, account_id, storage_id, status, max_retries)
-      VALUES (?, ?, ?, ?, 'pending', ?)
+      INSERT INTO sync_jobs (job_type, target_id, account_id, storage_id, status, max_retries, extra_json)
+      VALUES (?, ?, ?, ?, 'pending', ?, ?)
     `)
-    .run(jobType, targetId, accountId ?? null, storageId ?? null, maxRetries);
+    .run(
+      jobType,
+      targetId,
+      accountId ?? null,
+      storageId ?? null,
+      maxRetries,
+      JSON.stringify(extra || {})
+    );
 
   return Number(res.lastInsertRowid);
 }
@@ -53,17 +62,17 @@ export async function runAccountBaseline(accountId: number): Promise<void> {
   try {
     const { client, storageId } = getClientForAccount(accountId);
 
-    const allActiveIllusts = new Set<string>();
+    const allActiveIllusts = new Map<string, 'public' | 'private'>();
     const allDeletedIds = new Set<string>();
 
     if (account.sync_public) {
       const pub = await client.getUserBookmarksIllust('public');
-      pub.activeIds.forEach((id) => allActiveIllusts.add(id));
+      pub.activeIds.forEach((id) => allActiveIllusts.set(id, 'public'));
       pub.deletedIds.forEach((id) => allDeletedIds.add(id));
     }
     if (account.sync_private) {
       const priv = await client.getUserBookmarksIllust('private');
-      priv.activeIds.forEach((id) => allActiveIllusts.add(id));
+      priv.activeIds.forEach((id) => allActiveIllusts.set(id, 'private'));
       priv.deletedIds.forEach((id) => allDeletedIds.add(id));
     }
 
@@ -72,7 +81,7 @@ export async function runAccountBaseline(accountId: number): Promise<void> {
     );
 
     // Reverse so earliest-bookmarked artworks are enqueued and archived first
-    const orderedIllusts = Array.from(allActiveIllusts).reverse();
+    const orderedIllusts = Array.from(allActiveIllusts.entries()).reverse();
     let seqBase =
       ((
         db.prepare('SELECT COALESCE(MAX(bookmark_seq), 0) as m FROM artworks').get() as {
@@ -81,22 +90,25 @@ export async function runAccountBaseline(accountId: number): Promise<void> {
       )?.m ?? 0) + 1;
 
     let newItems = 0;
-    for (const id of orderedIllusts) {
+    for (const [id, visibility] of orderedIllusts) {
       insertSnapItem.run(snapshotId, id);
       const exists = db
         .prepare('SELECT artwork_id, bookmark_seq FROM artworks WHERE artwork_id = ?')
         .get(id) as { artwork_id: string; bookmark_seq: number | null } | undefined;
       if (!exists) {
-        enqueueJob('artwork', id, accountId, storageId);
+        enqueueJob('artwork', id, accountId, storageId, { visibility });
         newItems++;
       } else {
         db.prepare(
           `UPDATE artworks
            SET is_bookmarked = 1,
+               bookmark_visibility = ?,
+               unbookmarked_snapshot_id = NULL,
+               unbookmarked_at = NULL,
                source_account_id = COALESCE(source_account_id, ?),
                bookmark_seq = COALESCE(bookmark_seq, ?)
            WHERE artwork_id = ?`
-        ).run(accountId, seqBase++, id);
+        ).run(visibility, accountId, seqBase++, id);
       }
     }
 
@@ -112,11 +124,11 @@ export async function runAccountBaseline(accountId: number): Promise<void> {
     }
 
     // Novels bookmarks
+    const novelActive = new Map<string, 'public' | 'private'>();
     if (account.sync_novels) {
-      const novelActive = new Set<string>();
       if (account.sync_public) {
         const pubN = await client.getUserBookmarksNovel('public');
-        pubN.activeIds.forEach((id) => novelActive.add(id));
+        pubN.activeIds.forEach((id) => novelActive.set(id, 'public'));
         pubN.deletedIds.forEach((id) => {
           const existing = db
             .prepare("SELECT artwork_id FROM artworks WHERE artwork_id = ? AND status = 'active'")
@@ -129,27 +141,76 @@ export async function runAccountBaseline(accountId: number): Promise<void> {
       }
       if (account.sync_private) {
         const privN = await client.getUserBookmarksNovel('private');
-        privN.activeIds.forEach((id) => novelActive.add(id));
+        privN.activeIds.forEach((id) => novelActive.set(id, 'private'));
+        privN.deletedIds.forEach((id) => {
+          const existing = db
+            .prepare("SELECT artwork_id FROM artworks WHERE artwork_id = ? AND status = 'active'")
+            .get(`novel_${id}`);
+          if (existing) {
+            markArtworkDeleted(`novel_${id}`);
+            deletedDetected++;
+          }
+        });
       }
 
-      const orderedNovels = Array.from(novelActive).reverse();
-      for (const nid of orderedNovels) {
+      const orderedNovels = Array.from(novelActive.entries()).reverse();
+      for (const [nid, visibility] of orderedNovels) {
         const dbId = `novel_${nid}`;
         insertSnapItem.run(snapshotId, dbId);
         const exists = db
           .prepare('SELECT artwork_id FROM artworks WHERE artwork_id = ?')
           .get(dbId);
         if (!exists) {
-          enqueueJob('novel', nid, accountId, storageId);
+          enqueueJob('novel', nid, accountId, storageId, { visibility });
           newItems++;
         } else {
           db.prepare(
             `UPDATE artworks
              SET is_bookmarked = 1,
+                 bookmark_visibility = ?,
+                 unbookmarked_snapshot_id = NULL,
+                 unbookmarked_at = NULL,
                  source_account_id = COALESCE(source_account_id, ?),
                  bookmark_seq = COALESCE(bookmark_seq, ?)
              WHERE artwork_id = ?`
-          ).run(accountId, seqBase++, dbId);
+          ).run(visibility, accountId, seqBase++, dbId);
+        }
+      }
+    }
+
+    // Detect works that were previously bookmarked (is_bookmarked = 1) by this account
+    // but are no longer present in current Pixiv bookmarks (unbookmarked vs deleted)
+    const prevBookmarked = db
+      .prepare(
+        "SELECT artwork_id, type FROM artworks WHERE source_account_id = ? AND is_bookmarked = 1 AND status = 'active'"
+      )
+      .all(accountId) as Array<{ artwork_id: string; type: string }>;
+
+    let checkedMissing = 0;
+    for (const row of prevBookmarked) {
+      const isNovel = row.artwork_id.startsWith('novel_');
+      const rawId = isNovel ? row.artwork_id.replace('novel_', '') : row.artwork_id;
+      const stillPresent = isNovel
+        ? novelActive.has(rawId)
+        : allActiveIllusts.has(rawId) || allDeletedIds.has(rawId);
+
+      if (!stillPresent && checkedMissing < 50) {
+        checkedMissing++;
+        try {
+          if (isNovel) {
+            await client.getNovelDetail(rawId);
+          } else {
+            await client.getIllustDetail(rawId);
+          }
+          // Still exists on Pixiv -> user unbookmarked it -> mark as "曾经收藏" (2)
+          db.prepare(
+            "UPDATE artworks SET is_bookmarked = 2, unbookmarked_snapshot_id = ?, unbookmarked_at = datetime('now') WHERE artwork_id = ?"
+          ).run(snapshotId, row.artwork_id);
+        } catch (err) {
+          if (err instanceof PixivNotFoundError) {
+            markArtworkDeleted(row.artwork_id);
+            deletedDetected++;
+          }
         }
       }
     }
@@ -242,10 +303,11 @@ export async function processQueue(): Promise<void> {
       );
 
       try {
+        const extra = JSON.parse(job.extra_json || '{}') as { visibility?: 'public' | 'private' };
         if (job.job_type === 'artwork') {
-          await archiveIllust(job.target_id, job.account_id, job.storage_id);
+          await archiveIllust(job.target_id, job.account_id, job.storage_id, extra.visibility || 'public');
         } else if (job.job_type === 'novel') {
-          await archiveNovel(job.target_id, job.account_id, job.storage_id);
+          await archiveNovel(job.target_id, job.account_id, job.storage_id, extra.visibility || 'public');
         } else if (job.job_type === 'baseline') {
           await runAccountBaseline(Number(job.target_id));
         } else if (job.job_type === 'artist') {

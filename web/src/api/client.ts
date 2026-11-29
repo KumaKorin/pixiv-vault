@@ -21,6 +21,9 @@ export interface ArtworkSummary {
   archived_at: string;
   deleted_detected_at: string | null;
   is_bookmarked?: number;
+  bookmark_visibility?: 'public' | 'private';
+  unbookmarked_snapshot_id?: number | null;
+  unbookmarked_at?: string | null;
   bookmarked_by_name?: string | null;
   bookmarked_by_user_id?: string | null;
   bookmarked_by_avatar?: string | null;

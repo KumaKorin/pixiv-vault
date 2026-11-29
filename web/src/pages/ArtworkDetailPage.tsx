@@ -286,10 +286,17 @@ export function ArtworkDetailPage() {
           </div>
 
           {/* Bookmarked By Pixiv User Card */}
-          {(detail.is_bookmarked === 1 || detail.bookmarked_by_name) && (
+          {(Boolean(detail.is_bookmarked) || detail.bookmarked_by_name) && (
             <div className="rounded-2xl border border-[#e06e87]/35 bg-[#212121] p-4">
-              <div className="mb-2 text-[11px] font-semibold tracking-wider text-[#e06e87] uppercase">
-                ★ 已收藏来源
+              <div className="mb-2 flex items-center justify-between text-[11px] font-semibold tracking-wider uppercase">
+                <span className="text-[#e06e87]">
+                  {detail.is_bookmarked === 2 ? '★ 曾经收藏' : '★ 已收藏来源'}
+                </span>
+                {detail.bookmark_visibility === 'private' && (
+                  <span className="rounded bg-purple-700/80 px-1.5 py-0.5 text-[10px] text-white">
+                    私密收藏
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-3">
                 {detail.bookmarked_by_avatar ? (
@@ -314,6 +321,11 @@ export function ArtworkDetailPage() {
                   )}
                 </div>
               </div>
+              {detail.is_bookmarked === 2 && detail.unbookmarked_snapshot_id && (
+                <div className="mt-2.5 rounded-lg bg-amber-950/40 px-2.5 py-1.5 text-[11px] text-amber-300">
+                  在 Baseline 快照 #{detail.unbookmarked_snapshot_id}（{detail.unbookmarked_at}）检测到已取消收藏
+                </div>
+              )}
             </div>
           )}
 

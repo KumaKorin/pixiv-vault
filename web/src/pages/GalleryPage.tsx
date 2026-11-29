@@ -30,6 +30,7 @@ export function GalleryPage() {
   const sfw = searchParams.get('sfw') ?? '1';
   const isSfw = sfw !== '0';
   const bookmarked = searchParams.get('bookmarked') || '';
+  const visibility = searchParams.get('visibility') || '';
   const accountId = searchParams.get('accountId') || '';
   const sort = searchParams.get('sort') || 'archived_desc';
   const artistId = searchParams.get('artistId') || '';
@@ -56,6 +57,7 @@ export function GalleryPage() {
         type,
         sfw: isSfw ? '1' : '0',
         bookmarked,
+        visibility,
         accountId,
         sort,
         artistId,
@@ -73,7 +75,7 @@ export function GalleryPage() {
 
   useEffect(() => {
     loadArtworks();
-  }, [q, tag, status, type, isSfw, bookmarked, accountId, sort, artistId, page]);
+  }, [q, tag, status, type, isSfw, bookmarked, visibility, accountId, sort, artistId, page]);
 
   const updateFilter = (key: string, val: string) => {
     const next = new URLSearchParams(searchParams);
@@ -250,6 +252,17 @@ export function GalleryPage() {
           </button>
 
           <button
+            onClick={() => updateFilter('bookmarked', bookmarked === '2' ? '' : '2')}
+            className={`rounded-full px-3 py-1 font-medium transition ${
+              bookmarked === '2'
+                ? 'bg-amber-600 text-white'
+                : 'bg-[#121212] text-neutral-300 hover:bg-[#2c2c2c]'
+            }`}
+          >
+            曾经收藏
+          </button>
+
+          <button
             onClick={() => updateFilter('bookmarked', bookmarked === '0' ? '' : '0')}
             className={`rounded-full px-3 py-1 font-medium transition ${
               bookmarked === '0'
@@ -258,6 +271,17 @@ export function GalleryPage() {
             }`}
           >
             仅展示手动添加
+          </button>
+
+          <button
+            onClick={() => updateFilter('visibility', visibility === 'private' ? '' : 'private')}
+            className={`rounded-full px-3 py-1 font-medium transition ${
+              visibility === 'private'
+                ? 'bg-purple-600 text-white'
+                : 'bg-[#121212] text-neutral-300 hover:bg-[#2c2c2c]'
+            }`}
+          >
+            私密收藏
           </button>
 
           <select
@@ -365,6 +389,16 @@ export function GalleryPage() {
                     <span className="inline-flex items-center gap-1 rounded-md bg-rose-600/95 px-2 py-0.5 text-[11px] font-semibold text-white shadow">
                       <Trash2 className="h-3 w-3" />
                       已删除
+                    </span>
+                  )}
+                  {item.is_bookmarked === 2 && (
+                    <span className="rounded-md bg-amber-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                      曾经收藏
+                    </span>
+                  )}
+                  {item.bookmark_visibility === 'private' && (
+                    <span className="rounded-md bg-purple-700/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                      私密
                     </span>
                   )}
                   {item.is_r18 && (
