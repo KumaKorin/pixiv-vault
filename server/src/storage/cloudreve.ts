@@ -11,6 +11,38 @@ export interface CloudreveV4Config {
   tokenUpdatedAt?: number;
 }
 
+interface ApiEnvelope<T> {
+  code?: number;
+  msg?: string;
+  message?: string;
+  data?: T;
+  correlation_id?: string;
+}
+
+/**
+ * Cloudreve v4 always answers with HTTP 200 — the real outcome lives in the JSON
+ * envelope (`code === 0` means success). Any caller that only inspects `res.ok`
+ * will happily treat auth failures and missing paths as success.
+ */
+export class CloudreveApiError extends Error {
+  readonly code: number;
+  readonly endpoint: string;
+  readonly correlationId?: string;
+
+  constructor(endpoint: string, code: number, message: string, correlationId?: string) {
+    super(`Cloudreve V4 ${endpoint} failed (code ${code}): ${message}`);
+    this.name = 'CloudreveApiError';
+    this.code = code;
+    this.endpoint = endpoint;
+    this.correlationId = correlationId;
+  }
+}
+
+/** `code` values Cloudreve uses when the target path simply is not there. */
+const NOT_FOUND_CODES = new Set([40016, 40044]);
+/** `code` value Cloudreve uses when the access token is missing/expired. */
+const AUTH_CODES = new Set([401]);
+
 export class CloudreveV4StorageProvider implements StorageProvider {
   private cfg: CloudreveV4Config;
   private onTokenUpdated?: (next: CloudreveV4Config) => void;
@@ -45,15 +77,20 @@ export class CloudreveV4StorageProvider implements StorageProvider {
       body: formBody.toString(),
     });
     if (!res.ok) return false;
-    const json = (await res.json()) as {
-      data?: { access_token?: string; refresh_token?: string };
+    const json = (await res.json()) as ApiEnvelope<{
+      access_token?: string;
+      refresh_token?: string;
+    }> & {
       access_token?: string;
       refresh_token?: string;
     };
+    // Same 200-on-error quirk applies to the token endpoint.
+    if (typeof json.code === 'number' && json.code !== 0) return false;
     const access = json.data?.access_token || json.access_token;
     const refresh = json.data?.refresh_token || json.refresh_token;
     if (!access) return false;
     this.cfg.accessToken = access;
+    // Cloudreve rotates refresh tokens: persist the new one or the next refresh fails.
     if (refresh) this.cfg.refreshToken = refresh;
     this.cfg.tokenUpdatedAt = Date.now();
     this.onTokenUpdated?.(this.cfg);
@@ -86,6 +123,64 @@ export class CloudreveV4StorageProvider implements StorageProvider {
     return res;
   }
 
+  /**
+   * Calls a Cloudreve v4 endpoint and unwraps the `{ code, msg, data }` envelope.
+   * Throws {@link CloudreveApiError} for any non-zero code so failures surface
+   * instead of being reported as success.
+   */
+  private async apiJson<T>(
+    endpoint: string,
+    init: RequestInit = {},
+    opts: { retryAuth?: boolean; allowNotFound?: boolean } = {}
+  ): Promise<T | null> {
+    const { retryAuth = true, allowNotFound = false } = opts;
+    const res = await this.apiFetch(endpoint, init, retryAuth);
+    const text = await res.text().catch(() => '');
+
+    let env: ApiEnvelope<T> | undefined;
+    try {
+      env = text ? (JSON.parse(text) as ApiEnvelope<T>) : undefined;
+    } catch {
+      env = undefined;
+    }
+
+    if (!env) {
+      // Non-JSON payload (binary body, empty 204, proxy/Cloudflare error page).
+      if (!res.ok) {
+        throw new CloudreveApiError(
+          endpoint,
+          res.status,
+          text.slice(0, 200) || res.statusText || 'non-JSON error response'
+        );
+      }
+      return null;
+    }
+
+    const code = typeof env.code === 'number' ? env.code : 0;
+    if (code !== 0) {
+      if (retryAuth && AUTH_CODES.has(code) && (await this.refreshAccessToken())) {
+        return this.apiJson<T>(endpoint, init, { retryAuth: false, allowNotFound });
+      }
+      if (allowNotFound && NOT_FOUND_CODES.has(code)) return null;
+      throw new CloudreveApiError(
+        endpoint,
+        code,
+        env.msg || env.message || 'unknown error',
+        env.correlation_id
+      );
+    }
+
+    if (!res.ok) {
+      throw new CloudreveApiError(
+        endpoint,
+        res.status,
+        env.msg || env.message || res.statusText
+      );
+    }
+
+    return (env.data ?? null) as T | null;
+  }
+
   private async ensureFolder(remotePath: string): Promise<void> {
     const dir = path.posix.dirname(remotePath.replace(/^\/+/, ''));
     if (!dir || dir === '.') return;
@@ -94,17 +189,16 @@ export class CloudreveV4StorageProvider implements StorageProvider {
     for (const part of parts) {
       current = current ? `${current}/${part}` : part;
       const uri = this.toUri(current);
-      const res = await this.apiFetch('/api/v4/file/create', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ uri, type: 'folder', err_on_conflict: false }),
-      });
-      // Ignore conflict / already exists
-      if (!res.ok && res.status !== 409) {
-        const text = await res.text().catch(() => '');
-        if (!text.includes('exist')) {
-          // Non-fatal if parent already exists on some versions
-        }
+      try {
+        await this.apiJson('/api/v4/file/create', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ uri, type: 'folder', err_on_conflict: false }),
+        });
+      } catch (err) {
+        // "already exists" is the expected steady state; anything else is fatal.
+        const msg = (err as Error).message || '';
+        if (!/exist|conflict/i.test(msg)) throw err;
       }
     }
   }
@@ -112,7 +206,7 @@ export class CloudreveV4StorageProvider implements StorageProvider {
   async putObject(remotePath: string, data: Buffer): Promise<void> {
     await this.ensureFolder(remotePath);
     const uri = encodeURIComponent(this.toUri(remotePath));
-    const res = await this.apiFetch(`/api/v4/file/content?uri=${uri}`, {
+    await this.apiJson(`/api/v4/file/content?uri=${uri}`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/octet-stream',
@@ -120,10 +214,6 @@ export class CloudreveV4StorageProvider implements StorageProvider {
       },
       body: new Uint8Array(data),
     });
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`Cloudreve V4 upload failed (${res.status}): ${body}`);
-    }
   }
 
   private async getDownloadUrl(remotePath: string): Promise<string> {
@@ -131,19 +221,19 @@ export class CloudreveV4StorageProvider implements StorageProvider {
     if (cached && cached.expiresAt > Date.now()) {
       return cached.url;
     }
-    const res = await this.apiFetch('/api/v4/file/url', {
+    const data = await this.apiJson<{ urls?: Array<{ url: string }> }>('/api/v4/file/url', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ uris: [this.toUri(remotePath)] }),
     });
-    if (!res.ok) {
-      throw new Error(`Cloudreve V4 get URL failed (${res.status})`);
+    const url = data?.urls?.[0]?.url;
+    if (!url) {
+      throw new CloudreveApiError(
+        '/api/v4/file/url',
+        -1,
+        `response contained no url for ${remotePath}`
+      );
     }
-    const json = (await res.json()) as {
-      data?: { urls?: Array<{ url: string }> };
-    };
-    const url = json.data?.urls?.[0]?.url;
-    if (!url) throw new Error('Cloudreve V4 returned no download URL');
     const resolved = url.startsWith('http') ? url : `${this.cfg.baseUrl}${url}`;
     this.urlCache.set(remotePath, { url: resolved, expiresAt: Date.now() + 180_000 });
     return resolved;
@@ -175,12 +265,12 @@ export class CloudreveV4StorageProvider implements StorageProvider {
 
   async exists(remotePath: string): Promise<boolean> {
     const uri = encodeURIComponent(this.toUri(remotePath));
-    const res = await this.apiFetch(`/api/v4/file/info?uri=${uri}`);
-    return res.ok;
+    const data = await this.apiJson<unknown>(`/api/v4/file/info?uri=${uri}`, {}, { allowNotFound: true });
+    return data !== null;
   }
 
   async deleteObject(remotePath: string): Promise<void> {
-    await this.apiFetch('/api/v4/file', {
+    await this.apiJson('/api/v4/file', {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ uris: [this.toUri(remotePath)] }),
@@ -189,16 +279,14 @@ export class CloudreveV4StorageProvider implements StorageProvider {
 
   async testConnection(): Promise<{ ok: boolean; message: string }> {
     try {
-      const res = await this.apiFetch('/api/v4/session/oauth/userinfo');
-      if (!res.ok) {
-        return { ok: false, message: `Cloudreve V4 auth failed (${res.status})` };
-      }
-      const json = (await res.json()) as {
-        name?: string;
-        email?: string;
-        data?: { nickname?: string; email?: string };
-      };
-      const display = json.name || json.email || json.data?.nickname || json.data?.email || 'user';
+      const data = await this.apiJson<
+        { nickname?: string; email?: string; name?: string } & Record<string, unknown>
+      >('/api/v4/session/oauth/userinfo');
+      const display =
+        (data?.nickname as string) ||
+        (data?.name as string) ||
+        (data?.email as string) ||
+        'user';
       return {
         ok: true,
         message: `Connected to Cloudreve V4 as ${display}`,
