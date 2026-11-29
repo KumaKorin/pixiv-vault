@@ -41,8 +41,14 @@ export function getClientForAccount(accountId?: number | null): {
 }
 
 export async function upsertArtist(artist: PixivArtistInfo, client?: PixivClient): Promise<void> {
+  // Avatars are fetched once per artist, not once per artwork: without this check a
+  // 12-artwork artist triggers 12 identical downloads (extra requests = rate-limit risk).
+  const existingAvatar = db
+    .prepare('SELECT avatar_local_path FROM artists WHERE artist_id = ?')
+    .get(artist.artist_id) as { avatar_local_path: string | null } | undefined;
+
   let avatarLocalPath: string | null = null;
-  if (artist.avatar_url && client) {
+  if (artist.avatar_url && client && !existingAvatar?.avatar_local_path) {
     try {
       const { data } = await client.downloadBinary(artist.avatar_url);
       const fileName = `avatar_${artist.artist_id}.jpg`;
