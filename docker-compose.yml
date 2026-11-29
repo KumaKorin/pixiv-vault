@@ -1,0 +1,16 @@
+services:
+  pixiv-vault:
+    build: .
+    image: pixiv-vault:latest
+    container_name: pixiv-vault
+    restart: unless-stopped
+    ports:
+      - "3721:3721"
+    environment:
+      - PORT=3721
+      - DATA_DIR=/app/data
+      - FFMPEG_PATH=ffmpeg
+      # 建议取消注释并固定你自己的 64 位随机 Hex 密钥，避免重建容器后密钥变化
+      # - APP_SECRET=your_64_char_random_hex_secret_here
+    volumes:
+      - ./data:/app/data

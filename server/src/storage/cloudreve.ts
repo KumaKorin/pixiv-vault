@@ -1,0 +1,210 @@
+import path from 'node:path';
+import type { StorageProvider } from './types.js';
+
+export interface CloudreveV4Config {
+  baseUrl: string;
+  clientId?: string;
+  clientSecret?: string;
+  accessToken: string;
+  refreshToken?: string;
+  rootPath?: string;
+  tokenUpdatedAt?: number;
+}
+
+export class CloudreveV4StorageProvider implements StorageProvider {
+  private cfg: CloudreveV4Config;
+  private onTokenUpdated?: (next: CloudreveV4Config) => void;
+  private urlCache = new Map<string, { url: string; expiresAt: number }>();
+
+  constructor(cfg: CloudreveV4Config, onTokenUpdated?: (next: CloudreveV4Config) => void) {
+    this.cfg = {
+      ...cfg,
+      baseUrl: cfg.baseUrl.replace(/\/+$/, ''),
+      rootPath: (cfg.rootPath || '/pixiv-vault').replace(/\/+$/, ''),
+    };
+    this.onTokenUpdated = onTokenUpdated;
+  }
+
+  private toUri(remotePath: string): string {
+    const clean = remotePath.replace(/^\/+/, '');
+    const full = `${this.cfg.rootPath}/${clean}`.replace(/\/+/g, '/');
+    return `cloudreve://my${full.startsWith('/') ? '' : '/'}${full}`;
+  }
+
+  public async refreshAccessToken(): Promise<boolean> {
+    if (!this.cfg.refreshToken || !this.cfg.clientId) return false;
+    const formBody = new URLSearchParams({
+      grant_type: 'refresh_token',
+      client_id: this.cfg.clientId,
+      client_secret: this.cfg.clientSecret || '',
+      refresh_token: this.cfg.refreshToken,
+    });
+    const res = await fetch(`${this.cfg.baseUrl}/api/v4/session/token/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: formBody.toString(),
+    });
+    if (!res.ok) return false;
+    const json = (await res.json()) as {
+      data?: { access_token?: string; refresh_token?: string };
+      access_token?: string;
+      refresh_token?: string;
+    };
+    const access = json.data?.access_token || json.access_token;
+    const refresh = json.data?.refresh_token || json.refresh_token;
+    if (!access) return false;
+    this.cfg.accessToken = access;
+    if (refresh) this.cfg.refreshToken = refresh;
+    this.cfg.tokenUpdatedAt = Date.now();
+    this.onTokenUpdated?.(this.cfg);
+    return true;
+  }
+
+  private async apiFetch(
+    endpoint: string,
+    init: RequestInit = {},
+    retryAuth = true
+  ): Promise<Response> {
+    // Proactively refresh if access_token is older than 50 minutes
+    if (
+      retryAuth &&
+      this.cfg.tokenUpdatedAt &&
+      Date.now() - this.cfg.tokenUpdatedAt > 50 * 60_000
+    ) {
+      await this.refreshAccessToken().catch(() => false);
+    }
+
+    const headers = new Headers(init.headers);
+    headers.set('Authorization', `Bearer ${this.cfg.accessToken}`);
+    const res = await fetch(`${this.cfg.baseUrl}${endpoint}`, {
+      ...init,
+      headers,
+    });
+    if (res.status === 401 && retryAuth && (await this.refreshAccessToken())) {
+      return this.apiFetch(endpoint, init, false);
+    }
+    return res;
+  }
+
+  private async ensureFolder(remotePath: string): Promise<void> {
+    const dir = path.posix.dirname(remotePath.replace(/^\/+/, ''));
+    if (!dir || dir === '.') return;
+    const parts = dir.split('/').filter(Boolean);
+    let current = '';
+    for (const part of parts) {
+      current = current ? `${current}/${part}` : part;
+      const uri = this.toUri(current);
+      const res = await this.apiFetch('/api/v4/file/create', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uri, type: 'folder', err_on_conflict: false }),
+      });
+      // Ignore conflict / already exists
+      if (!res.ok && res.status !== 409) {
+        const text = await res.text().catch(() => '');
+        if (!text.includes('exist')) {
+          // Non-fatal if parent already exists on some versions
+        }
+      }
+    }
+  }
+
+  async putObject(remotePath: string, data: Buffer): Promise<void> {
+    await this.ensureFolder(remotePath);
+    const uri = encodeURIComponent(this.toUri(remotePath));
+    const res = await this.apiFetch(`/api/v4/file/content?uri=${uri}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': String(data.length),
+      },
+      body: new Uint8Array(data),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      throw new Error(`Cloudreve V4 upload failed (${res.status}): ${body}`);
+    }
+  }
+
+  private async getDownloadUrl(remotePath: string): Promise<string> {
+    const cached = this.urlCache.get(remotePath);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.url;
+    }
+    const res = await this.apiFetch('/api/v4/file/url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uris: [this.toUri(remotePath)] }),
+    });
+    if (!res.ok) {
+      throw new Error(`Cloudreve V4 get URL failed (${res.status})`);
+    }
+    const json = (await res.json()) as {
+      data?: { urls?: Array<{ url: string }> };
+    };
+    const url = json.data?.urls?.[0]?.url;
+    if (!url) throw new Error('Cloudreve V4 returned no download URL');
+    const resolved = url.startsWith('http') ? url : `${this.cfg.baseUrl}${url}`;
+    this.urlCache.set(remotePath, { url: resolved, expiresAt: Date.now() + 180_000 });
+    return resolved;
+  }
+
+  async getDirectUrl(remotePath: string): Promise<string | null> {
+    return this.getDownloadUrl(remotePath);
+  }
+
+  async getObject(remotePath: string): Promise<Buffer> {
+    const url = await this.getDownloadUrl(remotePath);
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`Cloudreve V4 download failed (${res.status})`);
+    return Buffer.from(await res.arrayBuffer());
+  }
+
+  async getObjectRange(remotePath: string, start: number, end: number): Promise<Buffer> {
+    const url = await this.getDownloadUrl(remotePath);
+    const res = await fetch(url, {
+      headers: { Range: `bytes=${start}-${end}` },
+    });
+    if (!res.ok) throw new Error(`Cloudreve V4 range download failed (${res.status})`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (res.status === 200 && buf.length > end - start + 1) {
+      return buf.subarray(start, end + 1);
+    }
+    return buf;
+  }
+
+  async exists(remotePath: string): Promise<boolean> {
+    const uri = encodeURIComponent(this.toUri(remotePath));
+    const res = await this.apiFetch(`/api/v4/file/info?uri=${uri}`);
+    return res.ok;
+  }
+
+  async deleteObject(remotePath: string): Promise<void> {
+    await this.apiFetch('/api/v4/file', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uris: [this.toUri(remotePath)] }),
+    });
+  }
+
+  async testConnection(): Promise<{ ok: boolean; message: string }> {
+    try {
+      const res = await this.apiFetch('/api/v4/session/oauth/userinfo');
+      if (!res.ok) {
+        return { ok: false, message: `Cloudreve V4 auth failed (${res.status})` };
+      }
+      const json = (await res.json()) as {
+        name?: string;
+        email?: string;
+        data?: { nickname?: string; email?: string };
+      };
+      const display = json.name || json.email || json.data?.nickname || json.data?.email || 'user';
+      return {
+        ok: true,
+        message: `Connected to Cloudreve V4 as ${display}`,
+      };
+    } catch (err) {
+      return { ok: false, message: (err as Error).message };
+    }
+  }
+}

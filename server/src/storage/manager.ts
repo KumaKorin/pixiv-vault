@@ -1,0 +1,150 @@
+import { db } from '../db/index.js';
+import {
+  DEFAULT_CHUNK_SIZE,
+  decryptBufferChunked,
+  decryptCredential,
+  decryptRangeChunked,
+  encryptBufferChunked,
+  encryptCredential,
+} from '../utils/crypto.js';
+import { LocalStorageProvider, type LocalStorageConfig } from './local.js';
+import { WebDavStorageProvider, type WebDavStorageConfig } from './webdav.js';
+import { S3StorageProvider, type S3StorageConfig } from './s3.js';
+import { CloudreveV4StorageProvider, type CloudreveV4Config } from './cloudreve.js';
+import type { FileMetaData, StorageBackendRow, StorageProvider } from './types.js';
+
+export function getStorageRow(storageId: number): StorageBackendRow {
+  const row = db.prepare('SELECT * FROM storage_backends WHERE id = ?').get(storageId) as
+    | StorageBackendRow
+    | undefined;
+  if (!row) throw new Error(`Storage backend #${storageId} not found`);
+  return row;
+}
+
+export function getDefaultStorageRow(): StorageBackendRow {
+  const row =
+    (db.prepare('SELECT * FROM storage_backends WHERE is_default = 1 LIMIT 1').get() as
+      | StorageBackendRow
+      | undefined) ||
+    (db.prepare('SELECT * FROM storage_backends ORDER BY id ASC LIMIT 1').get() as
+      | StorageBackendRow
+      | undefined);
+  if (!row) throw new Error('No storage backend configured');
+  return row;
+}
+
+export function parseStorageConfig(configJson: string): Record<string, any> {
+  if (!configJson) return {};
+  const raw = configJson.startsWith('enc:v1:') ? decryptCredential(configJson) : configJson;
+  return JSON.parse(raw || '{}');
+}
+
+export function createStorageProvider(row: StorageBackendRow): StorageProvider {
+  const cfg = parseStorageConfig(row.config_json);
+  switch (row.type) {
+    case 'local':
+      return new LocalStorageProvider(cfg as LocalStorageConfig);
+    case 'webdav':
+      return new WebDavStorageProvider(cfg as WebDavStorageConfig);
+    case 's3':
+      return new S3StorageProvider(cfg as S3StorageConfig);
+    case 'cloudreve_v4':
+      return new CloudreveV4StorageProvider(cfg as CloudreveV4Config, (nextCfg) => {
+        db.prepare(
+          "UPDATE storage_backends SET config_json = ?, updated_at = datetime('now') WHERE id = ?"
+        ).run(encryptCredential(JSON.stringify(nextCfg)), row.id);
+      });
+    default:
+      throw new Error(`Unsupported storage type: ${row.type}`);
+  }
+}
+
+export async function uploadWithStoragePolicy(
+  storageId: number,
+  logicalPath: string,
+  plainData: Buffer,
+  mimeType: string,
+  extraMeta: Partial<FileMetaData> = {}
+): Promise<{ remotePath: string; metaData: FileMetaData }> {
+  const storage = getStorageRow(storageId);
+  const provider = createStorageProvider(storage);
+  const encrypted = storage.encryption_enabled === 1;
+
+  if (encrypted) {
+    const encData = encryptBufferChunked(
+      plainData,
+      storage.encryption_key_hex,
+      DEFAULT_CHUNK_SIZE
+    );
+    const remotePath = logicalPath.endsWith('.enc') ? logicalPath : `${logicalPath}.enc`;
+    await provider.putObject(remotePath, encData);
+    return {
+      remotePath,
+      metaData: {
+        encrypted: true,
+        cipher: 'aes-256-gcm-chunked',
+        chunkSize: DEFAULT_CHUNK_SIZE,
+        mimeType,
+        size: plainData.length,
+        ...extraMeta,
+      },
+    };
+  }
+
+  await provider.putObject(logicalPath, plainData);
+  return {
+    remotePath: logicalPath,
+    metaData: {
+      encrypted: false,
+      mimeType,
+      size: plainData.length,
+      ...extraMeta,
+    },
+  };
+}
+
+export async function readFileByRecord(fileRow: {
+  storage_id: number;
+  remote_path: string;
+  meta_data: string;
+}): Promise<{ data: Buffer; meta: FileMetaData }> {
+  const storage = getStorageRow(fileRow.storage_id);
+  const provider = createStorageProvider(storage);
+  const meta = JSON.parse(fileRow.meta_data || '{}') as FileMetaData;
+  const raw = await provider.getObject(fileRow.remote_path);
+
+  if (meta.encrypted) {
+    const plain = decryptBufferChunked(raw, storage.encryption_key_hex);
+    return { data: plain, meta };
+  }
+  return { data: raw, meta };
+}
+
+export async function readFileRangeByRecord(
+  fileRow: {
+    storage_id: number;
+    remote_path: string;
+    meta_data: string;
+  },
+  start: number,
+  end: number
+): Promise<{ data: Buffer; meta: FileMetaData }> {
+  const storage = getStorageRow(fileRow.storage_id);
+  const provider = createStorageProvider(storage);
+  const meta = JSON.parse(fileRow.meta_data || '{}') as FileMetaData;
+
+  if (meta.encrypted) {
+    const plain = await decryptRangeChunked(
+      meta.size,
+      start,
+      end,
+      storage.encryption_key_hex,
+      meta.chunkSize || DEFAULT_CHUNK_SIZE,
+      (encStart, encEnd) => provider.getObjectRange(fileRow.remote_path, encStart, encEnd)
+    );
+    return { data: plain, meta };
+  }
+
+  const raw = await provider.getObjectRange(fileRow.remote_path, start, end);
+  return { data: raw, meta };
+}

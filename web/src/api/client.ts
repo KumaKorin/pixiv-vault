@@ -1,0 +1,259 @@
+export interface PixivTag {
+  name: string;
+  translated_name?: string | null;
+}
+
+export interface ArtworkSummary {
+  artwork_id: string;
+  type: 'illust' | 'manga' | 'ugoira' | 'novel';
+  artist_id: string;
+  artist_name: string;
+  artist_account: string;
+  artist_avatar: string | null;
+  title: string;
+  caption: string;
+  page_count: number;
+  status: 'active' | 'deleted';
+  tags: PixivTag[];
+  is_r18: boolean;
+  thumb_path: string | null;
+  pixiv_created_at: string;
+  archived_at: string;
+  deleted_detected_at: string | null;
+  is_bookmarked?: number;
+  bookmarked_by_name?: string | null;
+  bookmarked_by_user_id?: string | null;
+  bookmarked_by_avatar?: string | null;
+}
+
+export interface StorageStats {
+  storage_id: number;
+  total_files: number;
+  artwork_count: number;
+  total_plain_bytes: number;
+  encrypted_files: number;
+  plain_files: number;
+  last_file_at: string | null;
+}
+
+export interface ArtworkFile {
+  id: number;
+  artwork_id: string;
+  storage_id: number;
+  storage_name: string;
+  storage_type: string;
+  remote_path: string;
+  file_role: 'page' | 'cover' | 'ugoira_zip' | 'ugoira_frames' | 'ugoira_hevc' | 'novel_md';
+  page_index: number;
+  meta_data: {
+    encrypted?: boolean;
+    cipher?: string;
+    chunkSize?: number;
+    mimeType?: string;
+    size?: number;
+    width?: number;
+    height?: number;
+  };
+}
+
+export interface ArtworkDetail extends ArtworkSummary {
+  artist_bio: string;
+  artist_followed: number;
+  files: ArtworkFile[];
+}
+
+export interface StorageBackend {
+  id: number;
+  name: string;
+  type: 'local' | 'webdav' | 's3' | 'cloudreve_v4';
+  config: Record<string, any>;
+  encryption_enabled: boolean;
+  encryption_key_locked: boolean;
+  priority: number;
+  is_default: boolean;
+}
+
+export interface PixivAccount {
+  id: number;
+  name: string;
+  pixiv_user_id: string | null;
+  avatar_url?: string | null;
+  archived_count?: number;
+  auth_type: 'refresh_token' | 'cookie';
+  baseline_hours: number;
+  sync_public: number;
+  sync_private: number;
+  sync_novels: number;
+  storage_id: number | null;
+  storage_name: string | null;
+  enabled: number;
+  last_sync_at: string | null;
+  last_sync_status: string | null;
+  last_sync_error: string | null;
+}
+
+export interface Artist {
+  artist_id: string;
+  name: string;
+  account: string;
+  avatar_local_path: string | null;
+  bio: string;
+  is_followed: number;
+  auto_sync_works: number;
+  artwork_count: number;
+  last_fetched_at: string | null;
+}
+
+export interface SyncJob {
+  id: number;
+  job_type: string;
+  target_id: string;
+  status: 'pending' | 'running' | 'completed' | 'failed';
+  retry_count: number;
+  max_retries: number;
+  last_error: string | null;
+  webhook_sent: number;
+  created_at: string;
+  updated_at: string;
+}
+
+async function req<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...init?.headers,
+    },
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data as T;
+}
+
+export const api = {
+  getArtworks: (params: Record<string, string | number | undefined>) => {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== '') qs.set(k, String(v));
+    }
+    return req<{ total: number; page: number; limit: number; items: ArtworkSummary[] }>(
+      `/api/artworks?${qs.toString()}`
+    );
+  },
+  getArtwork: (id: string) => req<ArtworkDetail>(`/api/artworks/${id}`),
+  saveManual: (input: string, accountId?: number, storageId?: number) =>
+    req<{ jobId: number; kind: string; targetId: string }>('/api/artworks/save', {
+      method: 'POST',
+      body: JSON.stringify({ input, accountId, storageId }),
+    }),
+  deleteArtwork: (id: string) => req<{ ok: boolean }>(`/api/artworks/${id}`, { method: 'DELETE' }),
+
+  getArtists: (followed?: boolean) =>
+    req<Artist[]>(`/api/artists${followed ? '?followed=1' : ''}`),
+  followArtist: (artistId: string, autoSyncWorks = false) =>
+    req<{ ok: boolean }>('/api/artists/follow', {
+      method: 'POST',
+      body: JSON.stringify({ artistId, autoSyncWorks }),
+    }),
+  updateArtist: (artistId: string, body: { is_followed?: boolean; auto_sync_works?: boolean }) =>
+    req<{ ok: boolean }>(`/api/artists/${artistId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  syncArtist: (artistId: string) =>
+    req<{ ok: boolean }>(`/api/artists/${artistId}/sync`, { method: 'POST' }),
+
+  getAccounts: () => req<PixivAccount[]>('/api/accounts'),
+  startPixivOAuth: () =>
+    req<{ state: string; loginUrl: string }>('/api/accounts/oauth/start', { method: 'POST' }),
+  completePixivOAuth: (body: {
+    state: string;
+    codeOrUrl: string;
+    name?: string;
+    baseline_hours?: number;
+    storage_id?: number;
+  }) =>
+    req<{ id: number; name: string; pixiv_user_id: string }>('/api/accounts/oauth/complete', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  createAccount: (body: any) =>
+    req<{ id: number }>('/api/accounts', { method: 'POST', body: JSON.stringify(body) }),
+  updateAccount: (id: number, body: any) =>
+    req<{ ok: boolean }>(`/api/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteAccount: (id: number) => req<{ ok: boolean }>(`/api/accounts/${id}`, { method: 'DELETE' }),
+  syncAccount: (id: number) =>
+    req<{ ok: boolean; jobId: number }>(`/api/accounts/${id}/sync`, { method: 'POST' }),
+
+  getStorages: () => req<StorageBackend[]>('/api/storages'),
+  createStorage: (body: any) =>
+    req<{ id: number }>('/api/storages', { method: 'POST', body: JSON.stringify(body) }),
+  updateStorage: (id: number, body: any) =>
+    req<{ ok: boolean }>(`/api/storages/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  testStorage: (id: number) =>
+    req<{ ok: boolean; message: string }>(`/api/storages/${id}/test`, { method: 'POST' }),
+  exchangeCloudreveOAuth: (body: {
+    baseUrl: string;
+    clientId: string;
+    clientSecret?: string;
+    redirectUri: string;
+    codeOrUrl: string;
+  }) =>
+    req<{ accessToken: string; refreshToken: string }>('/api/storages/cloudreve/exchange', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getStorageStats: (id: number) => req<StorageStats>(`/api/storages/${id}/stats`),
+  migrateStorage: (fromStorageId: number, toStorageId: number, deleteSource = false) =>
+    req<{ ok: boolean; jobId: number }>('/api/storages/migrate', {
+      method: 'POST',
+      body: JSON.stringify({ fromStorageId, toStorageId, deleteSource }),
+    }),
+  purgeStorage: (id: number, accessKey: string) =>
+    req<{ ok: boolean; deleted_files: number; deleted_remote: number }>(
+      `/api/storages/${id}/purge`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ accessKey }),
+      }
+    ),
+  deleteStorage: (id: number) => req<{ ok: boolean }>(`/api/storages/${id}`, { method: 'DELETE' }),
+
+  getJobs: () =>
+    req<{ jobs: SyncJob[]; summary: Array<{ status: string; count: number }> }>('/api/jobs'),
+  retryJob: (id: number) => req<{ ok: boolean }>(`/api/jobs/${id}/retry`, { method: 'POST' }),
+  getSnapshots: () => req<any[]>('/api/snapshots'),
+  getSettings: () => req<Record<string, string>>('/api/settings'),
+  saveSettings: (body: Record<string, string>) =>
+    req<{ ok: boolean }>('/api/settings', { method: 'PUT', body: JSON.stringify(body) }),
+  testWebhook: () =>
+    req<{ ok: boolean; status?: number; error?: string }>('/api/settings/test-webhook', {
+      method: 'POST',
+    }),
+  testProxy: () => req<{ ok: boolean; message: string }>('/api/settings/test-proxy', { method: 'POST' }),
+
+  getAuthStatus: () =>
+    req<{
+      setup_completed: boolean;
+      web_auth_enabled: boolean;
+      api_auth_enabled: boolean;
+      authenticated: boolean;
+    }>('/api/auth/status'),
+  completeSetup: (body: {
+    enableWebKey: boolean;
+    webKey?: string;
+    enableApiKey: boolean;
+    apiKey?: string;
+  }) => req<{ ok: boolean }>('/api/auth/setup', { method: 'POST', body: JSON.stringify(body) }),
+  loginWithKey: (key: string) =>
+    req<{ ok: boolean }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ key }) }),
+  logout: () => req<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+  updateAuthKeys: (body: {
+    enableWebKey?: boolean;
+    webKey?: string;
+    enableApiKey?: boolean;
+    apiKey?: string;
+  }) => req<{ ok: boolean }>('/api/auth/keys', { method: 'PUT', body: JSON.stringify(body) }),
+};
