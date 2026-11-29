@@ -407,14 +407,15 @@ export async function migrateStorageFiles(
   fromStorageId: number,
   toStorageId: number,
   deleteSource = false
-): Promise<{ migrated: number; skipped: number }> {
+): Promise<{ migrated: number; skipped: number; failed: number; errors: string[] }> {
   if (fromStorageId === toStorageId) {
     throw new Error('Source and target storage must be different');
   }
 
   const fromStorage = getStorageRow(fromStorageId);
-  getStorageRow(toStorageId);
+  const toStorage = getStorageRow(toStorageId);
   const fromProvider = createStorageProvider(fromStorage);
+  const toProvider = createStorageProvider(toStorage);
 
   const files = db
     .prepare('SELECT * FROM artwork_files WHERE storage_id = ? ORDER BY id ASC')
@@ -422,6 +423,8 @@ export async function migrateStorageFiles(
 
   let migrated = 0;
   let skipped = 0;
+  let failed = 0;
+  const errors: string[] = [];
 
   const insertFile = db.prepare(`
     INSERT INTO artwork_files (artwork_id, storage_id, remote_path, file_role, page_index, meta_data)
@@ -432,46 +435,77 @@ export async function migrateStorageFiles(
   `);
 
   for (const f of files) {
-    const existingTarget = db
-      .prepare(
-        'SELECT id FROM artwork_files WHERE artwork_id = ? AND storage_id = ? AND file_role = ? AND page_index = ?'
-      )
-      .get(f.artwork_id, toStorageId, f.file_role, f.page_index);
+    // One bad file must not abort the whole migration; collect and continue.
+    try {
+      const existingTarget = db
+        .prepare(
+          'SELECT id FROM artwork_files WHERE artwork_id = ? AND storage_id = ? AND file_role = ? AND page_index = ?'
+        )
+        .get(f.artwork_id, toStorageId, f.file_role, f.page_index) as
+        | { id: number }
+        | undefined;
 
-    if (!existingTarget) {
-      const { data, meta } = await readFileByRecord(f);
-      const logicalPath = f.remote_path.replace(/\.enc$/, '');
-      const uploaded = await uploadWithStoragePolicy(
-        toStorageId,
-        logicalPath,
-        data,
-        meta.mimeType || 'application/octet-stream',
-        { width: meta.width, height: meta.height }
-      );
-      insertFile.run(
-        f.artwork_id,
-        toStorageId,
-        uploaded.remotePath,
-        f.file_role,
-        f.page_index,
-        JSON.stringify(uploaded.metaData)
-      );
-      migrated++;
-    } else {
-      skipped++;
-    }
+      let targetPath: string;
 
-    if (deleteSource) {
-      try {
-        await fromProvider.deleteObject(f.remote_path);
-        // Only drop the row once the source object is really gone, otherwise the
-        // file becomes unreachable-but-present (no record pointing at it).
-        db.prepare('DELETE FROM artwork_files WHERE id = ?').run(f.id);
-      } catch {
+      if (existingTarget) {
+        const targetRow = db.prepare('SELECT remote_path FROM artwork_files WHERE id = ?').get(
+          existingTarget.id
+        ) as { remote_path: string } | undefined;
+        if (!targetRow) throw new Error('target record vanished');
+        targetPath = targetRow.remote_path;
         skipped++;
+      } else {
+        const { data, meta } = await readFileByRecord(f);
+        const logicalPath = f.remote_path.replace(/\.enc$/, '');
+        const uploaded = await uploadWithStoragePolicy(
+          toStorageId,
+          logicalPath,
+          data,
+          meta.mimeType || 'application/octet-stream',
+          { width: meta.width, height: meta.height }
+        );
+        // Never trust a silent short write: the source may be deleted next.
+        if (typeof meta.size === 'number' && uploaded.metaData.size !== meta.size) {
+          await toProvider.deleteObject(uploaded.remotePath).catch(() => {});
+          throw new Error(
+            `size mismatch after copy (source ${meta.size} B, target ${uploaded.metaData.size} B)`
+          );
+        }
+        try {
+          insertFile.run(
+            f.artwork_id,
+            toStorageId,
+            uploaded.remotePath,
+            f.file_role,
+            f.page_index,
+            JSON.stringify(uploaded.metaData)
+          );
+        } catch (err) {
+          // Roll back the object so we do not leave an unreferenced copy behind.
+          await toProvider.deleteObject(uploaded.remotePath).catch(() => {});
+          throw err;
+        }
+        targetPath = uploaded.remotePath;
+        migrated++;
       }
+
+      if (deleteSource) {
+        // Verify the copy really exists before touching the source.
+        const targetExists = await toProvider.exists(targetPath);
+        if (!targetExists) {
+          throw new Error(`target missing, keeping source (${targetPath})`);
+        }
+        await fromProvider.deleteObject(f.remote_path);
+        // Only drop the row once the source object is really gone.
+        db.prepare('DELETE FROM artwork_files WHERE id = ?').run(f.id);
+      }
+    } catch (err) {
+      failed++;
+      const msg = `${f.artwork_id}/${f.file_role}/${f.page_index}: ${(err as Error).message}`;
+      if (errors.length < 20) errors.push(msg);
+      console.error('[migrate] failed:', msg);
     }
   }
 
-  return { migrated, skipped };
+  return { migrated, skipped, failed, errors };
 }

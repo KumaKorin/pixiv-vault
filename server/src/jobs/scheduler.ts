@@ -314,7 +314,13 @@ export async function processQueue(): Promise<void> {
           await syncArtist(job.target_id, job.account_id);
         } else if (job.job_type === 'migrate') {
           const [fromId, toId, delFlag] = String(job.target_id).split(':').map(Number);
-          await migrateStorageFiles(fromId, toId, delFlag === 1);
+          const res = await migrateStorageFiles(fromId, toId, delFlag === 1);
+          if (res.failed > 0) {
+            // Partial failure must be visible: job retries (resumable) and ultimately alerts.
+            throw new Error(
+              `migration: ${res.migrated} migrated, ${res.skipped} skipped, ${res.failed} failed — ${res.errors[0] ?? ''}`
+            );
+          }
         }
 
         db.prepare(
