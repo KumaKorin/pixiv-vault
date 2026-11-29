@@ -162,13 +162,21 @@ export class CloudreveV4StorageProvider implements StorageProvider {
       // the top-level code is 40081 while the real reason (e.g. 401) sits in
       // `aggregated_error[uri].code`.
       const aggregated = (env as unknown as {
-        aggregated_error?: Record<string, { code?: number }>;
+        aggregated_error?: Record<string, { code?: number; msg?: string }>;
       }).aggregated_error;
-      const innerCodes = aggregated
-        ? Object.values(aggregated)
-            .map((v) => v?.code)
-            .filter((c): c is number => typeof c === 'number')
-        : [];
+      const innerEntries = aggregated ? Object.entries(aggregated) : [];
+      const innerCodes = innerEntries
+        .map(([, v]) => v?.code)
+        .filter((c): c is number => typeof c === 'number');
+      // Batch endpoints report per-URI reasons; keep them in the thrown message so
+      // ops can tell "Path not exist" from "Login required" without digging logs.
+      const innerDetail = innerEntries
+        .map(([uri, v]) => `${uri.split('/').pop()}: ${v?.msg || `code ${v?.code}`}`)
+        .join('; ');
+      const describe = (fallback: string) => {
+        const head = env.msg || env.message || fallback;
+        return innerDetail ? `${head} (${innerDetail})` : head;
+      };
       const authFailure = AUTH_CODES.has(code) || innerCodes.some((c) => AUTH_CODES.has(c));
 
       if (retryAuth && authFailure) {
@@ -184,13 +192,10 @@ export class CloudreveV4StorageProvider implements StorageProvider {
           env.correlation_id
         );
       }
-      if (allowNotFound && NOT_FOUND_CODES.has(code)) return null;
-      throw new CloudreveApiError(
-        endpoint,
-        code,
-        env.msg || env.message || 'unknown error',
-        env.correlation_id
-      );
+      const notFound =
+        NOT_FOUND_CODES.has(code) || innerCodes.some((c) => NOT_FOUND_CODES.has(c));
+      if (allowNotFound && notFound) return null;
+      throw new CloudreveApiError(endpoint, code, describe('unknown error'), env.correlation_id);
     }
 
     if (!res.ok) {
@@ -214,7 +219,7 @@ export class CloudreveV4StorageProvider implements StorageProvider {
       const uri = this.toUri(current);
       try {
         await this.apiJson('/api/v4/file/create', {
-          method: 'PUT',
+          method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ uri, type: 'folder', err_on_conflict: false }),
         });
