@@ -882,23 +882,42 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
     {
       schema: {
         tags: ['Storages'],
-        summary: 'List storage backends ordered by priority',
+        summary: 'List storage backends ordered by priority (sensitive credentials redacted)',
       },
     },
     async () => {
+      const secretFields = [
+        'password',
+        'secretAccessKey',
+        'clientSecret',
+        'accessToken',
+        'refreshToken',
+      ];
       const rows = db
         .prepare('SELECT * FROM storage_backends ORDER BY priority DESC, id ASC')
         .all() as any[];
-      return rows.map((r) => ({
-        id: r.id,
-        name: r.name,
-        type: r.type,
-        config: parseStorageConfig(r.config_json),
-        encryption_enabled: Boolean(r.encryption_enabled),
-        priority: r.priority ?? 0,
-        is_default: Boolean(r.is_default),
-        created_at: r.created_at,
-      }));
+      return rows.map((r) => {
+        const cfg = parseStorageConfig(r.config_json);
+        const redacted: Record<string, any> = { ...cfg };
+        const secretsConfigured: string[] = [];
+        for (const field of secretFields) {
+          if (redacted[field]) {
+            secretsConfigured.push(field);
+            redacted[field] = '••••••••';
+          }
+        }
+        return {
+          id: r.id,
+          name: r.name,
+          type: r.type,
+          config: redacted,
+          secrets_configured: secretsConfigured,
+          encryption_enabled: Boolean(r.encryption_enabled),
+          priority: r.priority ?? 0,
+          is_default: Boolean(r.is_default),
+          created_at: r.created_at,
+        };
+      });
     }
   );
 
@@ -962,13 +981,25 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
       if (body.is_default) {
         db.prepare('UPDATE storage_backends SET is_default = 0').run();
       }
+      let nextConfigJson = existing.config_json;
+      if (body.config) {
+        const prevCfg = parseStorageConfig(existing.config_json);
+        const merged = { ...prevCfg, ...body.config };
+        for (const f of ['password', 'secretAccessKey', 'clientSecret', 'accessToken', 'refreshToken']) {
+          if (merged[f] === '••••••••' || merged[f] === '') {
+            merged[f] = prevCfg[f] ?? '';
+          }
+        }
+        nextConfigJson = encryptCredential(JSON.stringify(merged));
+      }
+
       db.prepare(`
         UPDATE storage_backends
         SET name = ?, config_json = ?, encryption_enabled = ?, priority = ?, is_default = ?, updated_at = datetime('now')
         WHERE id = ?
       `).run(
         body.name ?? existing.name,
-        body.config ? encryptCredential(JSON.stringify(body.config)) : existing.config_json,
+        nextConfigJson,
         body.encryption_enabled !== undefined
           ? body.encryption_enabled
             ? 1
@@ -1234,10 +1265,26 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
   app.get(
     '/api/jobs',
     {
-      schema: { tags: ['Jobs'], summary: 'List sync jobs and status summary' },
+      schema: {
+        tags: ['Jobs'],
+        summary: 'List sync jobs and status summary',
+        querystring: {
+          type: 'object',
+          properties: {
+            status: { type: 'string', enum: ['pending', 'running', 'completed', 'failed'] },
+            limit: { type: 'integer', default: 100 },
+          },
+        },
+      },
     },
-    async () => {
-      const jobs = db.prepare('SELECT * FROM sync_jobs ORDER BY id DESC LIMIT 100').all();
+    async (req) => {
+      const q = req.query as { status?: string; limit?: string };
+      const limit = Math.min(500, Math.max(1, Number(q.limit || 100)));
+      const jobs = q.status
+        ? db
+            .prepare('SELECT * FROM sync_jobs WHERE status = ? ORDER BY id DESC LIMIT ?')
+            .all(q.status, limit)
+        : db.prepare('SELECT * FROM sync_jobs ORDER BY id DESC LIMIT ?').all(limit);
       const summary = db
         .prepare('SELECT status, COUNT(*) as count FROM sync_jobs GROUP BY status')
         .all();

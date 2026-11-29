@@ -92,7 +92,8 @@ export function isRequestAuthenticated(req: FastifyRequest): {
 
 export async function authGuard(req: FastifyRequest, reply: FastifyReply): Promise<void> {
   const url = req.url.split('?')[0];
-  if (!url.startsWith('/api')) return;
+  const isDocs = url === '/docs' || url.startsWith('/docs/');
+  if (!url.startsWith('/api') && !isDocs) return;
   if (
     url === '/api/auth/status' ||
     url === '/api/auth/setup' ||
