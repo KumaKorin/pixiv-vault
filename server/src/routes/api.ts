@@ -947,7 +947,14 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
         db.prepare('UPDATE storage_backends SET is_default = 0').run();
       }
       const keyHex = generateRandomHexKey();
-      const encryptedCfg = encryptCredential(JSON.stringify(body.config || {}));
+      const cfgIn = { ...(body.config || {}) } as Record<string, any>;
+      // Stamp freshness so the proactive 50-minute refresh window actually opens.
+      // Without it `tokenUpdatedAt` stays undefined and the only remaining trigger
+      // is an HTTP 401 — which Cloudreve never sends (it answers 200 + code 401).
+      if (body.type === 'cloudreve_v4' && cfgIn.accessToken && !cfgIn.tokenUpdatedAt) {
+        cfgIn.tokenUpdatedAt = Date.now();
+      }
+      const encryptedCfg = encryptCredential(JSON.stringify(cfgIn));
       const res = db
         .prepare(`
           INSERT INTO storage_backends (name, type, config_json, encryption_enabled, encryption_key_hex, priority, is_default)
@@ -989,6 +996,10 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
           if (merged[f] === '••••••••' || merged[f] === '') {
             merged[f] = prevCfg[f] ?? '';
           }
+        }
+        // A manually supplied access token is fresh; keep tokenUpdatedAt in sync.
+        if (merged.accessToken && merged.accessToken !== prevCfg.accessToken) {
+          merged.tokenUpdatedAt = Date.now();
         }
         nextConfigJson = encryptCredential(JSON.stringify(merged));
       }

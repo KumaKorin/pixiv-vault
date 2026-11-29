@@ -158,8 +158,31 @@ export class CloudreveV4StorageProvider implements StorageProvider {
 
     const code = typeof env.code === 'number' ? env.code : 0;
     if (code !== 0) {
-      if (retryAuth && AUTH_CODES.has(code) && (await this.refreshAccessToken())) {
-        return this.apiJson<T>(endpoint, init, { retryAuth: false, allowNotFound });
+      // Batch endpoints (`/file/url`, `DELETE /file`) wrap per-URI failures:
+      // the top-level code is 40081 while the real reason (e.g. 401) sits in
+      // `aggregated_error[uri].code`.
+      const aggregated = (env as unknown as {
+        aggregated_error?: Record<string, { code?: number }>;
+      }).aggregated_error;
+      const innerCodes = aggregated
+        ? Object.values(aggregated)
+            .map((v) => v?.code)
+            .filter((c): c is number => typeof c === 'number')
+        : [];
+      const authFailure = AUTH_CODES.has(code) || innerCodes.some((c) => AUTH_CODES.has(c));
+
+      if (retryAuth && authFailure) {
+        if (await this.refreshAccessToken()) {
+          return this.apiJson<T>(endpoint, init, { retryAuth: false, allowNotFound });
+        }
+        // Refresh failing must be loud: otherwise every later call silently
+        // reports success while nothing is actually written to Cloudreve.
+        throw new CloudreveApiError(
+          endpoint,
+          code,
+          'access token expired and refresh failed — re-authorize the storage backend',
+          env.correlation_id
+        );
       }
       if (allowNotFound && NOT_FOUND_CODES.has(code)) return null;
       throw new CloudreveApiError(
