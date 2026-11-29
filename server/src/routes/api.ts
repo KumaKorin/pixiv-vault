@@ -1339,6 +1339,29 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
     }
   );
 
+  app.post(
+    '/api/jobs/retry-failed',
+    {
+      schema: { tags: ['Jobs'], summary: 'Requeue every failed sync job' },
+    },
+    async () => {
+      const res = db
+        .prepare(
+          `UPDATE sync_jobs
+              SET status = 'pending',
+                  retry_count = 0,
+                  next_retry_at = NULL,
+                  last_error = NULL,
+                  webhook_sent = 0,
+                  updated_at = datetime('now')
+            WHERE status = 'failed'`
+        )
+        .run();
+      void processQueue();
+      return { ok: true, requeued: res.changes };
+    }
+  );
+
   app.get(
     '/api/snapshots',
     {

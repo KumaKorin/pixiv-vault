@@ -237,6 +237,8 @@ export const api = {
     }>(`/api/jobs?${qs.toString()}`);
   },
   retryJob: (id: number) => req<{ ok: boolean }>(`/api/jobs/${id}/retry`, { method: 'POST' }),
+  retryFailedJobs: () =>
+    req<{ ok: boolean; requeued: number }>('/api/jobs/retry-failed', { method: 'POST' }),
   getSnapshots: () => req<any[]>('/api/snapshots'),
   getSettings: () => req<Record<string, string>>('/api/settings'),
   saveSettings: (body: Record<string, string>) =>
