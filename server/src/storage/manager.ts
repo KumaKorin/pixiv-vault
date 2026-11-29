@@ -103,6 +103,24 @@ export async function uploadWithStoragePolicy(
   };
 }
 
+/** Best-effort cleanup used when an archive step fails after files were uploaded. */
+export async function deleteStoredFiles(storageId: number, remotePaths: string[]): Promise<void> {
+  if (remotePaths.length === 0) return;
+  let provider;
+  try {
+    provider = createStorageProvider(getStorageRow(storageId));
+  } catch {
+    return;
+  }
+  for (const remotePath of remotePaths) {
+    try {
+      await provider.deleteObject(remotePath);
+    } catch {
+      // Orphan candidates are logged by the caller; never mask the original error.
+    }
+  }
+}
+
 export async function readFileByRecord(fileRow: {
   storage_id: number;
   remote_path: string;

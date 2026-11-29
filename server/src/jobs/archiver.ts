@@ -13,6 +13,7 @@ import {
   createStorageProvider,
   getDefaultStorageRow,
   getStorageRow,
+  deleteStoredFiles,
   readFileByRecord,
   uploadWithStoragePolicy,
 } from '../storage/manager.js';
@@ -130,6 +131,9 @@ export async function archiveIllust(
     pageIndex: number;
     metaData: string;
   }> = [];
+  // Everything uploaded for this artwork; removed again if the DB write fails so we
+  // never leave files in the bucket that no artwork_files row points at.
+  const uploadedPaths: string[] = [];
 
   if (illust.type === 'ugoira') {
     const meta = await client.getUgoiraMetadata(artworkId);
@@ -138,6 +142,7 @@ export async function archiveIllust(
     // 1. Native ugoira zip -> /:artistId/:artworkId/ugoira/:artworkId_ugoira.zip
     const zipLogical = `${illust.artist.artist_id}/${artworkId}/ugoira/${artworkId}_ugoira.zip`;
     const zipUp = await uploadWithStoragePolicy(storageId, zipLogical, zipBuf, 'application/zip');
+    uploadedPaths.push(zipUp.remotePath);
     fileInserts.push({
       remotePath: zipUp.remotePath,
       role: 'ugoira_zip',
@@ -154,6 +159,7 @@ export async function archiveIllust(
       framesBuf,
       'application/json'
     );
+    uploadedPaths.push(framesUp.remotePath);
     fileInserts.push({
       remotePath: framesUp.remotePath,
       role: 'ugoira_frames',
@@ -165,6 +171,7 @@ export async function archiveIllust(
     const hevcBuf = await convertUgoiraToHevc(zipBuf, meta.frames, artworkId);
     const hevcLogical = `${illust.artist.artist_id}/${artworkId}/${artworkId}.mp4`;
     const hevcUp = await uploadWithStoragePolicy(storageId, hevcLogical, hevcBuf, 'video/mp4');
+    uploadedPaths.push(hevcUp.remotePath);
     fileInserts.push({
       remotePath: hevcUp.remotePath,
       role: 'ugoira_hevc',
@@ -183,6 +190,7 @@ export async function archiveIllust(
         width: thumb.width,
         height: thumb.height,
       });
+      uploadedPaths.push(p1Up.remotePath);
       fileInserts.push({
         remotePath: p1Up.remotePath,
         role: 'page',
@@ -212,6 +220,7 @@ export async function archiveIllust(
         width,
         height,
       });
+      uploadedPaths.push(uploaded.remotePath);
       fileInserts.push({
         remotePath: uploaded.remotePath,
         role: 'page',
@@ -221,59 +230,64 @@ export async function archiveIllust(
     }
   }
 
-  const nextSeq =
-    ((
-      db.prepare('SELECT COALESCE(MAX(bookmark_seq), 0) as m FROM artworks').get() as {
-        m: number;
-      }
-    )?.m ?? 0) + 1;
+  try {
+    const nextSeq =
+      ((
+        db.prepare('SELECT COALESCE(MAX(bookmark_seq), 0) as m FROM artworks').get() as {
+          m: number;
+        }
+      )?.m ?? 0) + 1;
 
-  db.prepare(`
-    INSERT INTO artworks (
-      artwork_id, type, artist_id, title, caption, page_count, status,
-      tags_json, is_r18, thumb_path, source_account_id, is_bookmarked, bookmark_seq,
-      bookmark_visibility, pixiv_created_at, last_checked_at
-    ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
-    ON CONFLICT(artwork_id) DO UPDATE SET
-      title = excluded.title,
-      caption = excluded.caption,
-      page_count = excluded.page_count,
-      status = 'active',
-      tags_json = excluded.tags_json,
-      is_r18 = excluded.is_r18,
-      thumb_path = COALESCE(excluded.thumb_path, artworks.thumb_path),
-      source_account_id = COALESCE(artworks.source_account_id, excluded.source_account_id),
-      is_bookmarked = CASE WHEN excluded.is_bookmarked = 1 THEN 1 ELSE artworks.is_bookmarked END,
-      bookmark_seq = COALESCE(artworks.bookmark_seq, excluded.bookmark_seq),
-      bookmark_visibility = CASE WHEN excluded.is_bookmarked = 1 THEN excluded.bookmark_visibility ELSE artworks.bookmark_visibility END,
-      last_checked_at = datetime('now')
-  `).run(
-    illust.artwork_id,
-    illust.type,
-    illust.artist.artist_id,
-    illust.title,
-    illust.caption,
-    illust.page_count,
-    JSON.stringify(illust.tags),
-    illust.is_r18 ? 1 : 0,
-    thumbPath,
-    resolvedAccId,
-    accountId ? 1 : 0,
-    accountId ? nextSeq : null,
-    bookmarkVisibility,
-    illust.created_at
-  );
+    db.prepare(`
+      INSERT INTO artworks (
+        artwork_id, type, artist_id, title, caption, page_count, status,
+        tags_json, is_r18, thumb_path, source_account_id, is_bookmarked, bookmark_seq,
+        bookmark_visibility, pixiv_created_at, last_checked_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+      ON CONFLICT(artwork_id) DO UPDATE SET
+        title = excluded.title,
+        caption = excluded.caption,
+        page_count = excluded.page_count,
+        status = 'active',
+        tags_json = excluded.tags_json,
+        is_r18 = excluded.is_r18,
+        thumb_path = COALESCE(excluded.thumb_path, artworks.thumb_path),
+        source_account_id = COALESCE(artworks.source_account_id, excluded.source_account_id),
+        is_bookmarked = CASE WHEN excluded.is_bookmarked = 1 THEN 1 ELSE artworks.is_bookmarked END,
+        bookmark_seq = COALESCE(artworks.bookmark_seq, excluded.bookmark_seq),
+        bookmark_visibility = CASE WHEN excluded.is_bookmarked = 1 THEN excluded.bookmark_visibility ELSE artworks.bookmark_visibility END,
+        last_checked_at = datetime('now')
+    `).run(
+      illust.artwork_id,
+      illust.type,
+      illust.artist.artist_id,
+      illust.title,
+      illust.caption,
+      illust.page_count,
+      JSON.stringify(illust.tags),
+      illust.is_r18 ? 1 : 0,
+      thumbPath,
+      resolvedAccId,
+      accountId ? 1 : 0,
+      accountId ? nextSeq : null,
+      bookmarkVisibility,
+      illust.created_at
+    );
 
-  const upsertFile = db.prepare(`
-    INSERT INTO artwork_files (artwork_id, storage_id, remote_path, file_role, page_index, meta_data)
-    VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(artwork_id, storage_id, file_role, page_index) DO UPDATE SET
-      remote_path = excluded.remote_path,
-      meta_data = excluded.meta_data
-  `);
+    const upsertFile = db.prepare(`
+      INSERT INTO artwork_files (artwork_id, storage_id, remote_path, file_role, page_index, meta_data)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(artwork_id, storage_id, file_role, page_index) DO UPDATE SET
+        remote_path = excluded.remote_path,
+        meta_data = excluded.meta_data
+    `);
 
-  for (const f of fileInserts) {
-    upsertFile.run(artworkId, storageId, f.remotePath, f.role, f.pageIndex, f.metaData);
+    for (const f of fileInserts) {
+      upsertFile.run(artworkId, storageId, f.remotePath, f.role, f.pageIndex, f.metaData);
+    }
+  } catch (err) {
+    await deleteStoredFiles(storageId, uploadedPaths);
+    throw err;
   }
 }
 
@@ -315,6 +329,7 @@ export async function archiveNovel(
     mdBuf,
     'text/markdown; charset=utf-8'
   );
+  const uploadedPaths: string[] = [mdUp.remotePath];
 
   let thumbPath: string | null = null;
   let coverUp: { remotePath: string; metaData: any } | null = null;
@@ -326,59 +341,65 @@ export async function archiveNovel(
       const ext = getExtFromUrl(novel.cover_url);
       const coverLogical = `${novel.artist.artist_id}/${dbId}/${novelId}_cover.${ext}`;
       coverUp = await uploadWithStoragePolicy(storageId, coverLogical, coverBuf, mimeType);
+      uploadedPaths.push(coverUp.remotePath);
     } catch {
       // Non-fatal if novel cover fails
     }
   }
 
-  db.prepare(`
-    INSERT INTO artworks (
-      artwork_id, type, artist_id, title, caption, page_count, status,
-      tags_json, is_r18, thumb_path, source_account_id, is_bookmarked, bookmark_visibility,
-      pixiv_created_at, last_checked_at
-    ) VALUES (?, 'novel', ?, ?, ?, 1, 'active', ?, ?, ?, ?, ?, ?, ?, datetime('now'))
-    ON CONFLICT(artwork_id) DO UPDATE SET
-      title = excluded.title,
-      caption = excluded.caption,
-      status = 'active',
-      tags_json = excluded.tags_json,
-      is_r18 = excluded.is_r18,
-      thumb_path = COALESCE(excluded.thumb_path, artworks.thumb_path),
-      is_bookmarked = CASE WHEN excluded.is_bookmarked = 1 THEN 1 ELSE artworks.is_bookmarked END,
-      bookmark_visibility = CASE WHEN excluded.is_bookmarked = 1 THEN excluded.bookmark_visibility ELSE artworks.bookmark_visibility END,
-      last_checked_at = datetime('now')
-  `).run(
-    dbId,
-    novel.artist.artist_id,
-    novel.title,
-    novel.caption,
-    JSON.stringify(novel.tags),
-    novel.is_r18 ? 1 : 0,
-    thumbPath,
-    resolvedAccId,
-    accountId ? 1 : 0,
-    bookmarkVisibility,
-    novel.created_at
-  );
-
-  const upsertFile = db.prepare(`
-    INSERT INTO artwork_files (artwork_id, storage_id, remote_path, file_role, page_index, meta_data)
-    VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(artwork_id, storage_id, file_role, page_index) DO UPDATE SET
-      remote_path = excluded.remote_path,
-      meta_data = excluded.meta_data
-  `);
-
-  upsertFile.run(dbId, storageId, mdUp.remotePath, 'novel_md', 1, JSON.stringify(mdUp.metaData));
-  if (coverUp) {
-    upsertFile.run(
+  try {
+    db.prepare(`
+      INSERT INTO artworks (
+        artwork_id, type, artist_id, title, caption, page_count, status,
+        tags_json, is_r18, thumb_path, source_account_id, is_bookmarked, bookmark_visibility,
+        pixiv_created_at, last_checked_at
+      ) VALUES (?, 'novel', ?, ?, ?, 1, 'active', ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+      ON CONFLICT(artwork_id) DO UPDATE SET
+        title = excluded.title,
+        caption = excluded.caption,
+        status = 'active',
+        tags_json = excluded.tags_json,
+        is_r18 = excluded.is_r18,
+        thumb_path = COALESCE(excluded.thumb_path, artworks.thumb_path),
+        is_bookmarked = CASE WHEN excluded.is_bookmarked = 1 THEN 1 ELSE artworks.is_bookmarked END,
+        bookmark_visibility = CASE WHEN excluded.is_bookmarked = 1 THEN excluded.bookmark_visibility ELSE artworks.bookmark_visibility END,
+        last_checked_at = datetime('now')
+    `).run(
       dbId,
-      storageId,
-      coverUp.remotePath,
-      'cover',
-      1,
-      JSON.stringify(coverUp.metaData)
+      novel.artist.artist_id,
+      novel.title,
+      novel.caption,
+      JSON.stringify(novel.tags),
+      novel.is_r18 ? 1 : 0,
+      thumbPath,
+      resolvedAccId,
+      accountId ? 1 : 0,
+      bookmarkVisibility,
+      novel.created_at
     );
+
+    const upsertFile = db.prepare(`
+      INSERT INTO artwork_files (artwork_id, storage_id, remote_path, file_role, page_index, meta_data)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(artwork_id, storage_id, file_role, page_index) DO UPDATE SET
+        remote_path = excluded.remote_path,
+        meta_data = excluded.meta_data
+    `);
+
+    upsertFile.run(dbId, storageId, mdUp.remotePath, 'novel_md', 1, JSON.stringify(mdUp.metaData));
+    if (coverUp) {
+      upsertFile.run(
+        dbId,
+        storageId,
+        coverUp.remotePath,
+        'cover',
+        1,
+        JSON.stringify(coverUp.metaData)
+      );
+    }
+  } catch (err) {
+    await deleteStoredFiles(storageId, uploadedPaths);
+    throw err;
   }
 }
 
@@ -441,8 +462,14 @@ export async function migrateStorageFiles(
     }
 
     if (deleteSource) {
-      await fromProvider.deleteObject(f.remote_path).catch(() => {});
-      db.prepare('DELETE FROM artwork_files WHERE id = ?').run(f.id);
+      try {
+        await fromProvider.deleteObject(f.remote_path);
+        // Only drop the row once the source object is really gone, otherwise the
+        // file becomes unreachable-but-present (no record pointing at it).
+        db.prepare('DELETE FROM artwork_files WHERE id = ?').run(f.id);
+      } catch {
+        skipped++;
+      }
     }
   }
 
