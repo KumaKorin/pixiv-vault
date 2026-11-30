@@ -6,8 +6,16 @@ export interface FileMetaData {
   chunkSize?: number;
   mimeType: string;
   size: number;
+  sha256?: string;
   width?: number;
   height?: number;
+}
+
+export interface StorageObjectStat {
+  exists: boolean;
+  size?: number;
+  etag?: string;
+  sha256?: string;
 }
 
 export interface StorageBackendRow {
@@ -28,6 +36,7 @@ export interface StorageProvider {
   getObject(remotePath: string): Promise<Buffer>;
   getObjectRange(remotePath: string, start: number, end: number): Promise<Buffer>;
   exists(remotePath: string): Promise<boolean>;
+  statObject(remotePath: string): Promise<StorageObjectStat>;
   deleteObject(remotePath: string): Promise<void>;
   getDirectUrl?(remotePath: string): Promise<string | null>;
   testConnection(): Promise<{ ok: boolean; message: string }>;

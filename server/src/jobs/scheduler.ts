@@ -16,6 +16,7 @@ import { sendFailureWebhook } from './webhook.js';
 let workerRunning = false;
 let schedulerTimer: NodeJS.Timeout | null = null;
 let queueTimer: NodeJS.Timeout | null = null;
+const keepaliveBackoffUntil = new Map<number, number>();
 
 export function enqueueJob(
   jobType: 'artwork' | 'novel' | 'baseline' | 'artist' | 'migrate',
@@ -415,10 +416,34 @@ export function startSchedulers(): void {
       const sevenDaysMs = 7 * 24 * 3600 * 1000;
       for (const row of crStorages) {
         const cfg = parseStorageConfig(row.config_json);
-        if (cfg.refreshToken && (!cfg.tokenUpdatedAt || Date.now() - cfg.tokenUpdatedAt > sevenDaysMs)) {
+        const now = Date.now();
+        const backoff = keepaliveBackoffUntil.get(row.id) ?? 0;
+        if (
+          cfg.refreshToken &&
+          now >= backoff &&
+          (!cfg.tokenUpdatedAt || now - cfg.tokenUpdatedAt > sevenDaysMs)
+        ) {
           const provider = createStorageProvider(row);
           if (provider instanceof CloudreveV4StorageProvider) {
-            void provider.refreshAccessToken().catch(() => {});
+            void provider
+              .refreshAccessToken()
+              .then((ok) => {
+                if (ok) {
+                  keepaliveBackoffUntil.delete(row.id);
+                } else {
+                  keepaliveBackoffUntil.set(row.id, Date.now() + 10 * 60_000);
+                  console.warn(
+                    `[Scheduler] Cloudreve keepalive refresh returned false for storage #${row.id} (${row.name})`
+                  );
+                }
+              })
+              .catch((err) => {
+                keepaliveBackoffUntil.set(row.id, Date.now() + 10 * 60_000);
+                console.warn(
+                  `[Scheduler] Cloudreve keepalive refresh error for storage #${row.id}:`,
+                  (err as Error).message
+                );
+              });
           }
         }
       }

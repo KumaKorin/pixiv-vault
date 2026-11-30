@@ -187,10 +187,20 @@ export function initDatabase(): void {
         next_retry_at TEXT,
         last_error TEXT,
         webhook_sent INTEGER NOT NULL DEFAULT 0,
+        extra_json TEXT DEFAULT '{}',
         created_at TEXT NOT NULL DEFAULT (datetime('now')),
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
-      INSERT INTO sync_jobs_new SELECT * FROM sync_jobs;
+      INSERT INTO sync_jobs_new (
+        id, job_type, target_id, account_id, storage_id, status,
+        retry_count, max_retries, next_retry_at, last_error, webhook_sent,
+        extra_json, created_at, updated_at
+      )
+      SELECT
+        id, job_type, target_id, account_id, storage_id, status,
+        retry_count, max_retries, next_retry_at, last_error, webhook_sent,
+        COALESCE(extra_json, '{}'), created_at, updated_at
+      FROM sync_jobs;
       DROP TABLE sync_jobs;
       ALTER TABLE sync_jobs_new RENAME TO sync_jobs;
       CREATE INDEX IF NOT EXISTS idx_sync_jobs_status ON sync_jobs(status, next_retry_at);

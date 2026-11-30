@@ -6,6 +6,7 @@ import {
   decryptRangeChunked,
   encryptBufferChunked,
   encryptCredential,
+  sha256Hex,
 } from '../utils/crypto.js';
 import { LocalStorageProvider, type LocalStorageConfig } from './local.js';
 import { WebDavStorageProvider, type WebDavStorageConfig } from './webdav.js';
@@ -69,6 +70,7 @@ export async function uploadWithStoragePolicy(
   const storage = getStorageRow(storageId);
   const provider = createStorageProvider(storage);
   const encrypted = storage.encryption_enabled === 1;
+  const plainSha256 = sha256Hex(plainData);
 
   if (encrypted) {
     const encData = encryptBufferChunked(
@@ -86,6 +88,7 @@ export async function uploadWithStoragePolicy(
         chunkSize: DEFAULT_CHUNK_SIZE,
         mimeType,
         size: plainData.length,
+        sha256: plainSha256,
         ...extraMeta,
       },
     };
@@ -98,6 +101,7 @@ export async function uploadWithStoragePolicy(
       encrypted: false,
       mimeType,
       size: plainData.length,
+      sha256: plainSha256,
       ...extraMeta,
     },
   };

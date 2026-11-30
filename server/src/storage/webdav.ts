@@ -1,6 +1,6 @@
 import path from 'node:path';
-import { createClient, type WebDAVClient } from 'webdav';
-import type { StorageProvider } from './types.js';
+import { createClient, type FileStat, type ResponseDataDetailed, type WebDAVClient } from 'webdav';
+import type { StorageObjectStat, StorageProvider } from './types.js';
 
 export interface WebDavStorageConfig {
   url: string;
@@ -88,6 +88,25 @@ export class WebDavStorageProvider implements StorageProvider {
 
   async exists(remotePath: string): Promise<boolean> {
     return this.client.exists(this.resolvePath(remotePath));
+  }
+
+  async statObject(remotePath: string): Promise<StorageObjectStat> {
+    const target = this.resolvePath(remotePath);
+    try {
+      const raw = (await this.client.stat(target)) as FileStat | ResponseDataDetailed<FileStat>;
+      const stat = 'data' in raw ? raw.data : raw;
+      return {
+        exists: true,
+        size: typeof stat.size === 'number' ? stat.size : undefined,
+        etag: stat.etag ?? undefined,
+      };
+    } catch (err: any) {
+      const status = err?.status ?? err?.response?.status;
+      if (status === 404 || /404|not found/i.test(err?.message || '')) {
+        return { exists: false };
+      }
+      throw err;
+    }
   }
 
   async deleteObject(remotePath: string): Promise<void> {

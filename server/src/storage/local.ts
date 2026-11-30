@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { StorageProvider } from './types.js';
+import type { StorageObjectStat, StorageProvider } from './types.js';
 
 export interface LocalStorageConfig {
   basePath: string;
@@ -50,6 +50,18 @@ export class LocalStorageProvider implements StorageProvider {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  async statObject(remotePath: string): Promise<StorageObjectStat> {
+    try {
+      const st = await fs.stat(this.resolveSafe(remotePath));
+      return { exists: true, size: st.size };
+    } catch (err: unknown) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        return { exists: false };
+      }
+      throw err;
     }
   }
 

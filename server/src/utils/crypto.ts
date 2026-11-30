@@ -17,6 +17,19 @@ export function generateRandomHexKey(): string {
   return crypto.randomBytes(32).toString('hex');
 }
 
+export function sha256Hex(data: Buffer): string {
+  return crypto.createHash('sha256').update(data).digest('hex');
+}
+
+/** Deterministic encrypted byte length of a `PVENC1` payload for a given plaintext size. */
+export function computeEncryptedSize(plainSize: number, chunkSize = DEFAULT_CHUNK_SIZE): number {
+  if (plainSize <= 0) {
+    return HEADER_SIZE + GCM_TAG_SIZE;
+  }
+  const chunks = Math.ceil(plainSize / chunkSize);
+  return HEADER_SIZE + plainSize + chunks * GCM_TAG_SIZE;
+}
+
 /**
  * Encrypts sensitive credentials (like Pixiv refresh_token / cookie) using APP_SECRET from .env
  */

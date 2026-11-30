@@ -17,7 +17,14 @@ import {
   readFileByRecord,
   uploadWithStoragePolicy,
 } from '../storage/manager.js';
-import { decryptCredential } from '../utils/crypto.js';
+import {
+  DEFAULT_CHUNK_SIZE,
+  computeEncryptedSize,
+  decryptBufferChunked,
+  decryptCredential,
+  sha256Hex,
+} from '../utils/crypto.js';
+import type { FileMetaData, StorageBackendRow, StorageProvider } from '../storage/types.js';
 
 export function getClientForAccount(accountId?: number | null): {
   client: PixivClient;
@@ -137,6 +144,9 @@ export async function archiveIllust(
 
   if (illust.type === 'ugoira') {
     const meta = await client.getUgoiraMetadata(artworkId);
+    if (!meta.zipUrl || !meta.frames || meta.frames.length === 0) {
+      throw new Error(`No ugoira frames/zip metadata returned for ${artworkId}`);
+    }
     const { data: zipBuf } = await client.downloadBinary(meta.zipUrl);
 
     // 1. Native ugoira zip -> /:artistId/:artworkId/ugoira/:artworkId_ugoira.zip
@@ -199,6 +209,9 @@ export async function archiveIllust(
       });
     }
   } else {
+    if (illust.image_urls.length === 0) {
+      throw new Error(`Artwork ${artworkId} returned no image URLs`);
+    }
     // Illust or Manga: /:artistId/:artworkId/:artworkId_p1.ext ...
     for (let i = 0; i < illust.image_urls.length; i++) {
       const url = illust.image_urls[i];
@@ -228,6 +241,10 @@ export async function archiveIllust(
         metaData: JSON.stringify(uploaded.metaData),
       });
     }
+  }
+
+  if (fileInserts.length === 0) {
+    throw new Error(`No files were uploaded for artwork ${artworkId}`);
   }
 
   try {
@@ -348,12 +365,19 @@ export async function archiveNovel(
   }
 
   try {
+    const nextSeq =
+      ((
+        db.prepare('SELECT COALESCE(MAX(bookmark_seq), 0) as m FROM artworks').get() as {
+          m: number;
+        }
+      )?.m ?? 0) + 1;
+
     db.prepare(`
       INSERT INTO artworks (
         artwork_id, type, artist_id, title, caption, page_count, status,
-        tags_json, is_r18, thumb_path, source_account_id, is_bookmarked, bookmark_visibility,
-        pixiv_created_at, last_checked_at
-      ) VALUES (?, 'novel', ?, ?, ?, 1, 'active', ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+        tags_json, is_r18, thumb_path, source_account_id, is_bookmarked, bookmark_seq,
+        bookmark_visibility, pixiv_created_at, last_checked_at
+      ) VALUES (?, 'novel', ?, ?, ?, 1, 'active', ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
       ON CONFLICT(artwork_id) DO UPDATE SET
         title = excluded.title,
         caption = excluded.caption,
@@ -362,6 +386,7 @@ export async function archiveNovel(
         is_r18 = excluded.is_r18,
         thumb_path = COALESCE(excluded.thumb_path, artworks.thumb_path),
         is_bookmarked = CASE WHEN excluded.is_bookmarked = 1 THEN 1 ELSE artworks.is_bookmarked END,
+        bookmark_seq = COALESCE(artworks.bookmark_seq, excluded.bookmark_seq),
         bookmark_visibility = CASE WHEN excluded.is_bookmarked = 1 THEN excluded.bookmark_visibility ELSE artworks.bookmark_visibility END,
         last_checked_at = datetime('now')
     `).run(
@@ -374,6 +399,7 @@ export async function archiveNovel(
       thumbPath,
       resolvedAccId,
       accountId ? 1 : 0,
+      accountId ? nextSeq : null,
       bookmarkVisibility,
       novel.created_at
     );
@@ -401,6 +427,76 @@ export async function archiveNovel(
     await deleteStoredFiles(storageId, uploadedPaths);
     throw err;
   }
+}
+
+async function verifyExistingTargetCopy(
+  sourceRow: { id: number; storage_id: number; remote_path: string; meta_data: string },
+  toStorage: StorageBackendRow,
+  toProvider: StorageProvider,
+  targetPath: string,
+  targetEncrypted: boolean,
+  targetChunkSize: number
+): Promise<{ size: number; sha256: string }> {
+  const stat = await toProvider.statObject(targetPath);
+  if (!stat.exists) {
+    throw new Error(`target missing in storage (${targetPath})`);
+  }
+
+  const srcMeta = JSON.parse(sourceRow.meta_data || '{}') as Partial<FileMetaData>;
+  let srcSize = typeof srcMeta.size === 'number' ? srcMeta.size : undefined;
+  let srcSha256 = srcMeta.sha256;
+
+  // For legacy rows without size or sha256 in metadata, compute once from source & backfill.
+  if (srcSize === undefined || !srcSha256) {
+    const { data, meta } = await readFileByRecord(sourceRow);
+    srcSize = data.length;
+    srcSha256 = sha256Hex(data);
+    db.prepare('UPDATE artwork_files SET meta_data = ? WHERE id = ?').run(
+      JSON.stringify({ ...meta, size: srcSize, sha256: srcSha256 }),
+      sourceRow.id
+    );
+  }
+
+  const expectedRawSize = targetEncrypted
+    ? computeEncryptedSize(srcSize, targetChunkSize)
+    : srcSize;
+
+  // Step 1: fast metadata size check; mismatch immediately rejects without downloading target.
+  if (typeof stat.size === 'number' && stat.size !== expectedRawSize) {
+    throw new Error(
+      `target size mismatch (${targetPath}: expected ${expectedRawSize} B, got ${stat.size} B)`
+    );
+  }
+
+  // Step 2: size matches (or server omitted size); verify content SHA-256 hash.
+  if (!targetEncrypted && stat.sha256 && stat.sha256.toLowerCase() === srcSha256.toLowerCase()) {
+    return { size: srcSize, sha256: srcSha256 };
+  }
+
+  const rawTarget = await toProvider.getObject(targetPath);
+  if (rawTarget.length !== expectedRawSize) {
+    throw new Error(
+      `target size mismatch (${targetPath}: expected ${expectedRawSize} B, got ${rawTarget.length} B)`
+    );
+  }
+
+  let plainTarget: Buffer;
+  try {
+    plainTarget = targetEncrypted
+      ? decryptBufferChunked(rawTarget, toStorage.encryption_key_hex)
+      : rawTarget;
+  } catch (err) {
+    throw new Error(`target decryption/integrity failed (${targetPath}): ${(err as Error).message}`);
+  }
+
+  const targetSha256 = sha256Hex(plainTarget);
+  if (targetSha256 !== srcSha256) {
+    throw new Error(
+      `target hash mismatch (${targetPath}: expected ${srcSha256.slice(0, 12)}..., got ${targetSha256.slice(0, 12)}...)`
+    );
+  }
+
+  return { size: srcSize, sha256: srcSha256 };
 }
 
 export async function migrateStorageFiles(
@@ -439,60 +535,130 @@ export async function migrateStorageFiles(
     try {
       const existingTarget = db
         .prepare(
-          'SELECT id FROM artwork_files WHERE artwork_id = ? AND storage_id = ? AND file_role = ? AND page_index = ?'
+          'SELECT id, remote_path, meta_data FROM artwork_files WHERE artwork_id = ? AND storage_id = ? AND file_role = ? AND page_index = ?'
         )
         .get(f.artwork_id, toStorageId, f.file_role, f.page_index) as
-        | { id: number }
+        | { id: number; remote_path: string; meta_data: string }
         | undefined;
+
+      const srcMeta = JSON.parse(f.meta_data || '{}') as Partial<FileMetaData>;
+      const logicalPath = String(f.remote_path).replace(/\.enc$/, '');
+      const toEncrypted = toStorage.encryption_enabled === 1;
+      const plannedTargetPath = toEncrypted
+        ? logicalPath.endsWith('.enc')
+          ? logicalPath
+          : `${logicalPath}.enc`
+        : logicalPath;
 
       let targetPath: string;
 
       if (existingTarget) {
-        const targetRow = db.prepare('SELECT remote_path FROM artwork_files WHERE id = ?').get(
-          existingTarget.id
-        ) as { remote_path: string } | undefined;
-        if (!targetRow) throw new Error('target record vanished');
-        targetPath = targetRow.remote_path;
+        const targetMeta = JSON.parse(existingTarget.meta_data || '{}') as Partial<FileMetaData>;
+        await verifyExistingTargetCopy(
+          f,
+          toStorage,
+          toProvider,
+          existingTarget.remote_path,
+          Boolean(targetMeta.encrypted),
+          targetMeta.chunkSize || DEFAULT_CHUNK_SIZE
+        );
+        targetPath = existingTarget.remote_path;
         skipped++;
       } else {
-        const { data, meta } = await readFileByRecord(f);
-        const logicalPath = f.remote_path.replace(/\.enc$/, '');
-        const uploaded = await uploadWithStoragePolicy(
-          toStorageId,
-          logicalPath,
-          data,
-          meta.mimeType || 'application/octet-stream',
-          { width: meta.width, height: meta.height }
-        );
-        // Never trust a silent short write: the source may be deleted next.
-        if (typeof meta.size === 'number' && uploaded.metaData.size !== meta.size) {
-          await toProvider.deleteObject(uploaded.remotePath).catch(() => {});
-          throw new Error(
-            `size mismatch after copy (source ${meta.size} B, target ${uploaded.metaData.size} B)`
+        const remotePreCheck = await toProvider.statObject(plannedTargetPath);
+        if (remotePreCheck.exists) {
+          // Object already exists in target storage without a DB row: verify size -> hash before adopting.
+          const verified = await verifyExistingTargetCopy(
+            f,
+            toStorage,
+            toProvider,
+            plannedTargetPath,
+            toEncrypted,
+            DEFAULT_CHUNK_SIZE
           );
-        }
-        try {
+          const adoptedMeta: FileMetaData = toEncrypted
+            ? {
+                encrypted: true,
+                cipher: 'aes-256-gcm-chunked',
+                chunkSize: DEFAULT_CHUNK_SIZE,
+                mimeType: srcMeta.mimeType || 'application/octet-stream',
+                size: verified.size,
+                sha256: verified.sha256,
+                width: srcMeta.width,
+                height: srcMeta.height,
+              }
+            : {
+                encrypted: false,
+                mimeType: srcMeta.mimeType || 'application/octet-stream',
+                size: verified.size,
+                sha256: verified.sha256,
+                width: srcMeta.width,
+                height: srcMeta.height,
+              };
           insertFile.run(
             f.artwork_id,
             toStorageId,
-            uploaded.remotePath,
+            plannedTargetPath,
             f.file_role,
             f.page_index,
-            JSON.stringify(uploaded.metaData)
+            JSON.stringify(adoptedMeta)
           );
-        } catch (err) {
-          // Roll back the object so we do not leave an unreferenced copy behind.
-          await toProvider.deleteObject(uploaded.remotePath).catch(() => {});
-          throw err;
+          targetPath = plannedTargetPath;
+          skipped++;
+        } else {
+          const { data, meta } = await readFileByRecord(f);
+          const uploaded = await uploadWithStoragePolicy(
+            toStorageId,
+            logicalPath,
+            data,
+            meta.mimeType || 'application/octet-stream',
+            { width: meta.width, height: meta.height }
+          );
+          // Never trust a silent short write: the source may be deleted next.
+          if (typeof meta.size === 'number' && uploaded.metaData.size !== meta.size) {
+            await toProvider.deleteObject(uploaded.remotePath).catch(() => {});
+            throw new Error(
+              `size mismatch after copy (source ${meta.size} B, target ${uploaded.metaData.size} B)`
+            );
+          }
+          const postStat = await toProvider.statObject(uploaded.remotePath);
+          const expectedRawSize = uploaded.metaData.encrypted
+            ? computeEncryptedSize(
+                uploaded.metaData.size,
+                uploaded.metaData.chunkSize || DEFAULT_CHUNK_SIZE
+              )
+            : uploaded.metaData.size;
+          if (!postStat.exists) {
+            throw new Error(`uploaded target missing in storage (${uploaded.remotePath})`);
+          }
+          if (typeof postStat.size === 'number' && postStat.size !== expectedRawSize) {
+            await toProvider.deleteObject(uploaded.remotePath).catch(() => {});
+            throw new Error(
+              `remote size mismatch after upload (${uploaded.remotePath}: expected ${expectedRawSize} B, got ${postStat.size} B)`
+            );
+          }
+          try {
+            insertFile.run(
+              f.artwork_id,
+              toStorageId,
+              uploaded.remotePath,
+              f.file_role,
+              f.page_index,
+              JSON.stringify(uploaded.metaData)
+            );
+          } catch (err) {
+            // Roll back the object so we do not leave an unreferenced copy behind.
+            await toProvider.deleteObject(uploaded.remotePath).catch(() => {});
+            throw err;
+          }
+          targetPath = uploaded.remotePath;
+          migrated++;
         }
-        targetPath = uploaded.remotePath;
-        migrated++;
       }
 
       if (deleteSource) {
-        // Verify the copy really exists before touching the source.
-        const targetExists = await toProvider.exists(targetPath);
-        if (!targetExists) {
+        const finalStat = await toProvider.statObject(targetPath);
+        if (!finalStat.exists) {
           throw new Error(`target missing, keeping source (${targetPath})`);
         }
         await fromProvider.deleteObject(f.remote_path);

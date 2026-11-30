@@ -191,6 +191,8 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
             'Set-Cookie',
             `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`
           );
+        } else if (!getSetting('web_access_key_hash', '')) {
+          return reply.code(400).send({ error: '启用 Web 访问密钥时必须提供密钥' });
         }
       }
 
@@ -199,6 +201,8 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
           setSetting('api_bearer_key_hash', '');
         } else if (body.apiKey?.trim()) {
           setSetting('api_bearer_key_hash', hashKey(body.apiKey.trim()));
+        } else if (!getSetting('api_bearer_key_hash', '')) {
+          return reply.code(400).send({ error: '启用 API Bearer 密钥时必须提供密钥' });
         }
       }
 
@@ -519,7 +523,7 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
         const storage = getStorageRow(fileRow.storage_id);
         const provider = createStorageProvider(storage);
         if (provider.getDirectUrl) {
-          const directUrl = await provider.getDirectUrl(fileRow.remote_path).catch(() => null);
+          const directUrl = await provider.getDirectUrl(fileRow.remote_path);
           if (directUrl) {
             return reply.code(302).header('Cache-Control', 'private, max-age=120').redirect(directUrl);
           }
@@ -815,11 +819,11 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
         summary: 'Update Pixiv account settings',
       },
     },
-    async (req) => {
+    async (req, reply) => {
       const { id } = req.params as { id: string };
       const body = req.body as any;
       const existing = db.prepare('SELECT * FROM pixiv_accounts WHERE id = ?').get(Number(id)) as any;
-      if (!existing) return { error: 'Not found' };
+      if (!existing) return reply.code(404).send({ error: 'Account not found' });
 
       const encrypted = body.credentials
         ? encryptCredential(body.credentials)
@@ -997,9 +1001,10 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
             merged[f] = prevCfg[f] ?? '';
           }
         }
-        // A manually supplied access token is fresh; keep tokenUpdatedAt in sync.
+        // A manually supplied or re-authorized access token supersedes any old expiry stamp.
         if (merged.accessToken && merged.accessToken !== prevCfg.accessToken) {
           merged.tokenUpdatedAt = Date.now();
+          delete merged.accessExpiresAt;
         }
         nextConfigJson = encryptCredential(JSON.stringify(merged));
       }
@@ -1039,18 +1044,28 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
             clientSecret: { type: 'string' },
             redirectUri: { type: 'string' },
             codeOrUrl: { type: 'string' },
+            storageId: { type: 'integer' },
           },
         },
       },
     },
     async (req, reply) => {
-      const { baseUrl, clientId, clientSecret, redirectUri, codeOrUrl } = req.body as {
+      const { baseUrl, clientId, clientSecret, redirectUri, codeOrUrl, storageId } = req.body as {
         baseUrl: string;
         clientId: string;
         clientSecret?: string;
         redirectUri: string;
         codeOrUrl: string;
+        storageId?: number;
       };
+
+      let resolvedSecret = clientSecret && clientSecret !== '••••••••' ? clientSecret.trim() : '';
+      if (!resolvedSecret && storageId) {
+        const prevCfg = parseStorageConfig(getStorageRow(Number(storageId)).config_json);
+        if (typeof prevCfg.clientSecret === 'string') {
+          resolvedSecret = prevCfg.clientSecret;
+        }
+      }
 
       let code = codeOrUrl.trim();
       if (code.includes('://') || code.includes('?')) {
@@ -1061,12 +1076,15 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
         code = decodeURIComponent(match[1]);
       }
       code = code.split('#')[0].trim();
+      if (!code) {
+        return reply.code(400).send({ error: '授权码 code 不能为空' });
+      }
 
       const cleanBase = baseUrl.replace(/\/+$/, '');
       const formBody = new URLSearchParams({
         grant_type: 'authorization_code',
         client_id: clientId,
-        client_secret: clientSecret || '',
+        client_secret: resolvedSecret,
         redirect_uri: redirectUri,
         code,
       });
@@ -1077,18 +1095,35 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
         body: formBody.toString(),
       });
 
-      if (!res.ok) {
-        const text = await res.text().catch(() => '');
-        return reply.code(400).send({ error: `Cloudreve Token 换取失败 (${res.status}): ${text}` });
-      }
-
-      const json = (await res.json()) as {
+      const rawText = await res.text().catch(() => '');
+      let json: {
+        code?: number;
+        msg?: string;
+        error?: string;
+        error_description?: string;
         data?: { access_token?: string; refresh_token?: string };
         access_token?: string;
         refresh_token?: string;
-      };
-      const accessToken = json.data?.access_token || json.access_token || '';
-      const refreshToken = json.data?.refresh_token || json.refresh_token || '';
+      } | null = null;
+      try {
+        json = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        json = null;
+      }
+
+      if (!res.ok) {
+        const detail =
+          json?.error_description || json?.error || json?.msg || rawText.slice(0, 200);
+        return reply.code(400).send({ error: `Cloudreve Token 换取失败 (${res.status}): ${detail}` });
+      }
+      if (json && typeof json.code === 'number' && json.code !== 0) {
+        return reply.code(400).send({
+          error: `Cloudreve Token 换取失败 (code ${json.code}): ${json.msg || '未知错误'}`,
+        });
+      }
+
+      const accessToken = json?.data?.access_token || json?.access_token || '';
+      const refreshToken = json?.data?.refresh_token || json?.refresh_token || '';
       if (!accessToken) {
         return reply.code(400).send({ error: 'Cloudreve 未返回 access_token' });
       }
@@ -1329,11 +1364,16 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
     {
       schema: { tags: ['Jobs'], summary: 'Manually retry a failed sync job' },
     },
-    async (req) => {
+    async (req, reply) => {
       const { id } = req.params as { id: string };
-      db.prepare(
-        "UPDATE sync_jobs SET status = 'pending', retry_count = 0, next_retry_at = NULL, last_error = NULL, updated_at = datetime('now') WHERE id = ?"
-      ).run(Number(id));
+      const res = db
+        .prepare(
+          "UPDATE sync_jobs SET status = 'pending', retry_count = 0, next_retry_at = NULL, last_error = NULL, updated_at = datetime('now') WHERE id = ?"
+        )
+        .run(Number(id));
+      if (res.changes === 0) {
+        return reply.code(404).send({ error: 'Job not found' });
+      }
       void processQueue();
       return { ok: true };
     }

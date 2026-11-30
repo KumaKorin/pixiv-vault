@@ -107,7 +107,7 @@ export function SettingsPage() {
   const [jobsTotal, setJobsTotal] = useState(0);
   const [jobsPage, setJobsPage] = useState(1);
   const [settings, setSettings] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Modals: Add
   const [addAccountOpen, setAddAccountOpen] = useState(false);
@@ -172,6 +172,7 @@ export function SettingsPage() {
   const [stCrScope, setStCrScope] = useState('openid Files.Write offline_access email profile');
   const [stCrRootPath, setStCrRootPath] = useState('/pixiv-vault');
   const [stCrCallbackUrl, setStCrCallbackUrl] = useState('');
+  const [stCrExchangedInput, setStCrExchangedInput] = useState('');
   const [stCrAccessToken, setStCrAccessToken] = useState('');
   const [stCrRefreshToken, setStCrRefreshToken] = useState('');
 
@@ -232,9 +233,11 @@ export function SettingsPage() {
     return () => clearInterval(timer);
   }, [tab, jobsPage]);
 
-  const flash = (msg: string) => {
-    setNotice(msg);
-    setTimeout(() => setNotice(null), 4000);
+  const flash = (msg: string, type?: 'ok' | 'err') => {
+    const inferred: 'ok' | 'err' =
+      type ?? (/失败|出错|错误|不能为空|请选择|请先|无效/.test(msg) ? 'err' : 'ok');
+    setNotice({ type: inferred, text: msg });
+    setTimeout(() => setNotice(null), 5000);
   };
 
   const openStorageDetail = async (s: StorageBackend) => {
@@ -290,6 +293,7 @@ export function SettingsPage() {
       setStCrAccessToken(cfg.accessToken || '');
       setStCrRefreshToken(cfg.refreshToken || '');
       setStCrCallbackUrl('');
+      setStCrExchangedInput('');
     }
     setAddStorageOpen(true);
   };
@@ -300,6 +304,7 @@ export function SettingsPage() {
     setEditingStorageId(null);
     setStName('');
     setStCrCallbackUrl('');
+    setStCrExchangedInput('');
     setStCrAccessToken('');
     setStCrRefreshToken('');
   };
@@ -333,19 +338,24 @@ export function SettingsPage() {
       } else {
         let accessToken = stCrAccessToken.trim();
         let refreshToken = stCrRefreshToken.trim();
-        if (!accessToken && stCrCallbackUrl.trim()) {
+        const callbackInput = stCrCallbackUrl.trim();
+        const needsExchange =
+          Boolean(callbackInput) && callbackInput !== stCrExchangedInput;
+        if ((!accessToken && callbackInput) || needsExchange) {
           const res = await api.exchangeCloudreveOAuth({
             baseUrl: stCrBaseUrl.trim(),
             clientId: stCrClientId.trim(),
             clientSecret: stCrClientSecret,
             redirectUri: stCrRedirectUri.trim(),
-            codeOrUrl: stCrCallbackUrl.trim(),
+            codeOrUrl: callbackInput,
+            storageId: editingStorageId ?? undefined,
           });
           accessToken = res.accessToken;
           refreshToken = res.refreshToken;
+          setStCrExchangedInput(callbackInput);
         }
         if (!accessToken) {
-          flash('请先完成 Cloudreve 授权并粘贴回调链接');
+          flash('请先完成 Cloudreve 授权并粘贴回调链接', 'err');
           return;
         }
         cfg = {
@@ -368,7 +378,7 @@ export function SettingsPage() {
           encryption_enabled: stEncrypt,
         });
         closeStorageModal();
-        flash('存储后端已更新');
+        flash('存储后端已更新', 'ok');
         loadAll();
         return;
       }
@@ -382,13 +392,17 @@ export function SettingsPage() {
       });
       setStName('');
       setStCrCallbackUrl('');
+      setStCrExchangedInput('');
       setStCrAccessToken('');
       setStCrRefreshToken('');
       setAddStorageOpen(false);
-      flash('存储后端已创建');
+      flash('存储后端已创建', 'ok');
       loadAll();
     } catch (err) {
-      flash(`创建存储失败：${(err as Error).message}`);
+      flash(
+        `${editingStorageId !== null ? '更新存储失败' : '创建存储失败'}：${(err as Error).message}`,
+        'err'
+      );
     }
   };
 
@@ -441,8 +455,14 @@ export function SettingsPage() {
       </div>
 
       {notice && (
-        <div className="rounded-xl border border-emerald-700/60 bg-emerald-950/60 px-4 py-2.5 text-sm text-emerald-200">
-          {notice}
+        <div
+          className={`rounded-xl border px-4 py-2.5 text-sm ${
+            notice.type === 'err'
+              ? 'border-rose-700/60 bg-rose-950/60 text-rose-200'
+              : 'border-emerald-700/60 bg-emerald-950/60 text-emerald-200'
+          }`}
+        >
+          {notice.text}
         </div>
       )}
 
@@ -607,8 +627,15 @@ export function SettingsPage() {
                   </button>
                   <button
                     onClick={async () => {
-                      const res = await api.testStorage(s.id);
-                      flash(`${res.ok ? '成功' : '失败'}: ${res.message}`);
+                      try {
+                        const res = await api.testStorage(s.id);
+                        flash(
+                          `${res.ok ? '成功' : '失败'}: ${res.message}`,
+                          res.ok ? 'ok' : 'err'
+                        );
+                      } catch (err) {
+                        flash(`测试连接出错：${(err as Error).message}`, 'err');
+                      }
                     }}
                     className="rounded-lg bg-[#121212] px-3 py-1.5 text-xs text-neutral-200 hover:bg-[#2c2c2c]"
                   >
@@ -820,6 +847,8 @@ export function SettingsPage() {
             {(() => {
               const failedCount =
                 jobsSummary.find((s) => s.status === 'failed')?.count ?? 0;
+              const completedCount =
+                jobsSummary.find((s) => s.status === 'completed')?.count ?? 0;
               const totalCount = jobsSummary.reduce((acc, s) => acc + s.count, 0);
               const totalJobPages = Math.max(1, Math.ceil(jobsTotal / 20));
               return (
@@ -828,9 +857,17 @@ export function SettingsPage() {
                     <div className="flex items-center gap-3">
                       <h2 className="font-semibold text-white">任务队列</h2>
                       <span className="rounded-full bg-[#121212] px-3 py-1 text-xs font-semibold">
-                        <span className="text-rose-400">{failedCount}</span>
+                        <span className="text-rose-400" title="失败任务数">
+                          {failedCount}
+                        </span>
                         <span className="mx-1 text-neutral-500">/</span>
-                        <span className="text-emerald-400">{totalCount}</span>
+                        <span className="text-emerald-400" title="成功任务数">
+                          {completedCount}
+                        </span>
+                        <span className="mx-1 text-neutral-500">/</span>
+                        <span className="text-[#e06e87]" title="总任务数">
+                          {totalCount}
+                        </span>
                       </span>
                     </div>
                     <div className="flex items-center gap-3">
@@ -1036,16 +1073,20 @@ export function SettingsPage() {
 
             <button
               onClick={async () => {
-                await api.updateAuthKeys({
-                  enableWebKey: authWebEnabled,
-                  webKey: authWebKey || undefined,
-                  enableApiKey: authApiEnabled,
-                  apiKey: authApiKey || undefined,
-                });
-                setAuthWebKey('');
-                setAuthApiKey('');
-                flash('访问密钥配置已更新');
-                loadAll();
+                try {
+                  await api.updateAuthKeys({
+                    enableWebKey: authWebEnabled,
+                    webKey: authWebKey || undefined,
+                    enableApiKey: authApiEnabled,
+                    apiKey: authApiKey || undefined,
+                  });
+                  setAuthWebKey('');
+                  setAuthApiKey('');
+                  flash('访问密钥配置已更新', 'ok');
+                  loadAll();
+                } catch (err) {
+                  flash(`更新鉴权设置失败：${(err as Error).message}`, 'err');
+                }
               }}
               className="w-full rounded-xl bg-[#e06e87] py-2.5 text-sm font-medium text-white hover:bg-[#ea859b]"
             >
@@ -1143,7 +1184,7 @@ export function SettingsPage() {
                 onClick={async () => {
                   await api.saveSettings(settings);
                   const res = await api.testProxy();
-                  flash(res.message);
+                  flash(res.message, res.ok ? 'ok' : 'err');
                 }}
                 className="rounded-xl border border-white/10 bg-[#121212] px-4 py-2.5 text-sm text-white hover:bg-[#2c2c2c]"
               >
@@ -1325,20 +1366,27 @@ export function SettingsPage() {
                 </select>
                 <button
                   onClick={async () => {
-                    if (!accName || !accCreds) return;
-                    await api.createAccount({
-                      name: accName,
-                      auth_type: accAuthType,
-                      credentials: accCreds,
-                      pixiv_user_id: accUserId || undefined,
-                      baseline_hours: accBaseline,
-                      storage_id: accStorageId || undefined,
-                    });
-                    setAccName('');
-                    setAccCreds('');
-                    setAddAccountOpen(false);
-                    flash('账号已加密保存');
-                    loadAll();
+                    if (!accName.trim() || !accCreds.trim()) {
+                      flash('请填写账号名称与凭据', 'err');
+                      return;
+                    }
+                    try {
+                      await api.createAccount({
+                        name: accName.trim(),
+                        auth_type: accAuthType,
+                        credentials: accCreds.trim(),
+                        pixiv_user_id: accUserId || undefined,
+                        baseline_hours: accBaseline,
+                        storage_id: accStorageId || undefined,
+                      });
+                      setAccName('');
+                      setAccCreds('');
+                      setAddAccountOpen(false);
+                      flash('账号已加密保存', 'ok');
+                      loadAll();
+                    } catch (err) {
+                      flash(`保存账号失败：${(err as Error).message}`, 'err');
+                    }
                   }}
                   className="w-full rounded-xl bg-[#e06e87] py-2 text-sm font-medium text-white hover:bg-[#ea859b]"
                 >
@@ -1377,9 +1425,10 @@ export function SettingsPage() {
             />
             <div className="grid grid-cols-3 gap-3">
               <select
+                disabled={editingStorageId !== null}
                 value={stType}
                 onChange={(e) => setStType(e.target.value as any)}
-                className="rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
+                className="rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white disabled:opacity-60"
               >
                 <option value="local">Local 本地目录</option>
                 <option value="webdav">WebDAV</option>
@@ -1580,12 +1629,14 @@ export function SettingsPage() {
                           clientSecret: stCrClientSecret,
                           redirectUri: stCrRedirectUri.trim(),
                           codeOrUrl: val,
+                          storageId: editingStorageId ?? undefined,
                         });
                         setStCrAccessToken(res.accessToken);
                         setStCrRefreshToken(res.refreshToken);
-                        flash('已自动解析回调链接并获取 Cloudreve Token！');
+                        setStCrExchangedInput(val.trim());
+                        flash('已自动解析回调链接并获取 Cloudreve Token！', 'ok');
                       } catch (err) {
-                        flash(`解析失败：${(err as Error).message}`);
+                        flash(`解析失败：${(err as Error).message}`, 'err');
                       }
                     }
                   }}
@@ -1599,7 +1650,7 @@ export function SettingsPage() {
 
                 {editingStorageId !== null && !stCrClientSecret && (
                   <div className="rounded-lg bg-amber-950/60 px-3 py-1.5 text-xs text-amber-300">
-                    重新授权需要 Client Secret：请在上面的输入框里填一次（不会回显，留空表示沿用已保存的值）
+                    Client Secret 留空时，重新授权与保存都会自动沿用已加密保存的值；填写新值则会覆盖。
                   </div>
                 )}
 
@@ -1654,12 +1705,19 @@ export function SettingsPage() {
             </label>
             <button
               onClick={async () => {
-                if (!followId.trim()) return;
-                await api.followArtist(followId.trim(), followAutoWorks);
-                setFollowId('');
-                setAddArtistOpen(false);
-                flash('已添加到画师关注列表并开始拉取信息');
-                loadAll();
+                if (!followId.trim()) {
+                  flash('请输入画师 ID 或主页链接', 'err');
+                  return;
+                }
+                try {
+                  await api.followArtist(followId.trim(), followAutoWorks);
+                  setFollowId('');
+                  setAddArtistOpen(false);
+                  flash('已添加到画师关注列表并开始拉取信息', 'ok');
+                  loadAll();
+                } catch (err) {
+                  flash(`添加画师失败：${(err as Error).message}`, 'err');
+                }
               }}
               className="w-full rounded-xl bg-[#e06e87] py-2 text-sm font-medium text-white hover:bg-[#ea859b]"
             >

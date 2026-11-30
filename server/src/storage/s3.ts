@@ -6,7 +6,7 @@ import {
   DeleteObjectCommand,
   ListObjectsV2Command,
 } from '@aws-sdk/client-s3';
-import type { StorageProvider } from './types.js';
+import type { StorageObjectStat, StorageProvider } from './types.js';
 
 export interface S3StorageConfig {
   endpoint?: string;
@@ -78,16 +78,33 @@ export class S3StorageProvider implements StorageProvider {
   }
 
   async exists(remotePath: string): Promise<boolean> {
+    const st = await this.statObject(remotePath);
+    return st.exists;
+  }
+
+  async statObject(remotePath: string): Promise<StorageObjectStat> {
     try {
-      await this.client.send(
+      const res = await this.client.send(
         new HeadObjectCommand({
           Bucket: this.bucket,
           Key: this.resolveKey(remotePath),
         })
       );
-      return true;
-    } catch {
-      return false;
+      const sha256 = res.ChecksumSHA256
+        ? Buffer.from(res.ChecksumSHA256, 'base64').toString('hex')
+        : undefined;
+      return {
+        exists: true,
+        size: typeof res.ContentLength === 'number' ? res.ContentLength : undefined,
+        etag: res.ETag ? res.ETag.replace(/"/g, '') : undefined,
+        sha256,
+      };
+    } catch (err: any) {
+      const httpCode = err?.$metadata?.httpStatusCode;
+      if (httpCode === 404 || err?.name === 'NotFound' || err?.name === 'NoSuchKey') {
+        return { exists: false };
+      }
+      throw err;
     }
   }
 

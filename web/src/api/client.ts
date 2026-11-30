@@ -203,6 +203,7 @@ export const api = {
     clientSecret?: string;
     redirectUri: string;
     codeOrUrl: string;
+    storageId?: number;
   }) =>
     req<{ accessToken: string; refreshToken: string }>('/api/storages/cloudreve/exchange', {
       method: 'POST',
