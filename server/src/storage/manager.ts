@@ -40,6 +40,22 @@ export function parseStorageConfig(configJson: string): Record<string, any> {
   return JSON.parse(raw || '{}');
 }
 
+// Share a single CloudreveV4StorageProvider instance per storage backend ID so
+// concurrent jobs, keepalive ticks, and file reads serialize token refreshes and
+// never overwrite rotated refresh tokens with stale copies.
+const cloudreveProviderCache = new Map<
+  number,
+  { signature: string; provider: CloudreveV4StorageProvider }
+>();
+
+export function invalidateStorageProviderCache(storageId?: number): void {
+  if (typeof storageId === 'number') {
+    cloudreveProviderCache.delete(storageId);
+  } else {
+    cloudreveProviderCache.clear();
+  }
+}
+
 export function createStorageProvider(row: StorageBackendRow): StorageProvider {
   const cfg = parseStorageConfig(row.config_json);
   switch (row.type) {
@@ -49,12 +65,20 @@ export function createStorageProvider(row: StorageBackendRow): StorageProvider {
       return new WebDavStorageProvider(cfg as WebDavStorageConfig);
     case 's3':
       return new S3StorageProvider(cfg as S3StorageConfig);
-    case 'cloudreve_v4':
-      return new CloudreveV4StorageProvider(cfg as CloudreveV4Config, (nextCfg) => {
+    case 'cloudreve_v4': {
+      const signature = `${cfg.baseUrl || ''}|${cfg.rootPath || ''}|${cfg.clientId || ''}`;
+      const cached = cloudreveProviderCache.get(row.id);
+      if (cached && cached.signature === signature) {
+        return cached.provider;
+      }
+      const provider = new CloudreveV4StorageProvider(cfg as CloudreveV4Config, (nextCfg) => {
         db.prepare(
           "UPDATE storage_backends SET config_json = ?, updated_at = datetime('now') WHERE id = ?"
         ).run(encryptCredential(JSON.stringify(nextCfg)), row.id);
       });
+      cloudreveProviderCache.set(row.id, { signature, provider });
+      return provider;
+    }
     default:
       throw new Error(`Unsupported storage type: ${row.type}`);
   }

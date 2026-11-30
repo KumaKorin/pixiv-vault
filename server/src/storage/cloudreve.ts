@@ -47,6 +47,21 @@ const AUTH_CODES = new Set([401, 40020]);
 /** `code` returned by `PUT /api/v4/file/content` when payload exceeds Cloudreve's maxEditSize. */
 const CODE_FILE_TOO_LARGE = 40049;
 
+const METADATA_TIMEOUT_MS = 30_000;
+const TRANSFER_TIMEOUT_MS = 120_000;
+
+function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = METADATA_TIMEOUT_MS
+): Promise<Response> {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const signal = init.signal
+    ? AbortSignal.any([init.signal, timeoutSignal])
+    : timeoutSignal;
+  return fetch(url, { ...init, signal });
+}
+
 /** Decode JWT `exp` claim (ms) without verifying signature (server still validates). */
 function getJwtExpiryMs(token: string | undefined): number | null {
   if (!token) return null;
@@ -119,11 +134,15 @@ export class CloudreveV4StorageProvider implements StorageProvider {
     try {
       // Cloudreve V4 `/api/v4/session/token/refresh` expects application/json `{ refresh_token }`,
       // NOT application/x-www-form-urlencoded (see Cloudreve `RefreshTokenService`).
-      const res = await fetch(`${this.cfg.baseUrl}/api/v4/session/token/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refresh_token: this.cfg.refreshToken }),
-      });
+      const res = await fetchWithTimeout(
+        `${this.cfg.baseUrl}/api/v4/session/token/refresh`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: this.cfg.refreshToken }),
+        },
+        METADATA_TIMEOUT_MS
+      );
 
       const text = await res.text().catch(() => '');
       let json:
@@ -188,7 +207,8 @@ export class CloudreveV4StorageProvider implements StorageProvider {
   private async apiFetch(
     endpoint: string,
     init: RequestInit = {},
-    retryAuth = true
+    retryAuth = true,
+    timeoutMs = METADATA_TIMEOUT_MS
   ): Promise<Response> {
     if (retryAuth && this.isTokenStaleOrExpiring() && this.cfg.refreshToken) {
       await this.refreshAccessToken();
@@ -196,12 +216,16 @@ export class CloudreveV4StorageProvider implements StorageProvider {
 
     const headers = new Headers(init.headers);
     headers.set('Authorization', `Bearer ${this.cfg.accessToken}`);
-    const res = await fetch(`${this.cfg.baseUrl}${endpoint}`, {
-      ...init,
-      headers,
-    });
+    const res = await fetchWithTimeout(
+      `${this.cfg.baseUrl}${endpoint}`,
+      {
+        ...init,
+        headers,
+      },
+      timeoutMs
+    );
     if (res.status === 401 && retryAuth && (await this.refreshAccessToken())) {
-      return this.apiFetch(endpoint, init, false);
+      return this.apiFetch(endpoint, init, false, timeoutMs);
     }
     return res;
   }
@@ -214,10 +238,10 @@ export class CloudreveV4StorageProvider implements StorageProvider {
   private async apiJson<T>(
     endpoint: string,
     init: RequestInit = {},
-    opts: { retryAuth?: boolean; allowNotFound?: boolean } = {}
+    opts: { retryAuth?: boolean; allowNotFound?: boolean; timeoutMs?: number } = {}
   ): Promise<T | null> {
-    const { retryAuth = true, allowNotFound = false } = opts;
-    const res = await this.apiFetch(endpoint, init, retryAuth);
+    const { retryAuth = true, allowNotFound = false, timeoutMs = METADATA_TIMEOUT_MS } = opts;
+    const res = await this.apiFetch(endpoint, init, retryAuth, timeoutMs);
     const text = await res.text().catch(() => '');
 
     let env: ApiEnvelope<T> | undefined;
@@ -261,7 +285,7 @@ export class CloudreveV4StorageProvider implements StorageProvider {
 
       if (authFailure) {
         if (retryAuth && (await this.refreshAccessToken())) {
-          return this.apiJson<T>(endpoint, init, { retryAuth: false, allowNotFound });
+          return this.apiJson<T>(endpoint, init, { retryAuth: false, allowNotFound, timeoutMs });
         }
         const detail = this.lastRefreshError ? ` (${this.lastRefreshError})` : '';
         throw new CloudreveApiError(
@@ -353,14 +377,18 @@ export class CloudreveV4StorageProvider implements StorageProvider {
       const start = idx * chunkSize;
       const end = Math.min(data.length, start + chunkSize);
       const slice = data.subarray(start, end);
-      await this.apiJson(`/api/v4/file/upload/${encodeURIComponent(session.session_id)}/${idx}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'Content-Length': String(slice.length),
+      await this.apiJson(
+        `/api/v4/file/upload/${encodeURIComponent(session.session_id)}/${idx}`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'Content-Length': String(slice.length),
+          },
+          body: new Uint8Array(slice),
         },
-        body: new Uint8Array(slice),
-      });
+        { timeoutMs: TRANSFER_TIMEOUT_MS }
+      );
     }
   }
 
@@ -368,14 +396,18 @@ export class CloudreveV4StorageProvider implements StorageProvider {
     await this.ensureFolder(remotePath);
     const uri = encodeURIComponent(this.toUri(remotePath));
     try {
-      await this.apiJson(`/api/v4/file/content?uri=${uri}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'Content-Length': String(data.length),
+      await this.apiJson(
+        `/api/v4/file/content?uri=${uri}`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'Content-Length': String(data.length),
+          },
+          body: new Uint8Array(data),
         },
-        body: new Uint8Array(data),
-      });
+        { timeoutMs: TRANSFER_TIMEOUT_MS }
+      );
     } catch (err) {
       if (err instanceof CloudreveApiError && err.code === CODE_FILE_TOO_LARGE) {
         await this.putViaUploadSession(remotePath, data);
@@ -416,11 +448,11 @@ export class CloudreveV4StorageProvider implements StorageProvider {
 
   async getObject(remotePath: string): Promise<Buffer> {
     let url = await this.getDownloadUrl(remotePath);
-    let res = await fetch(url);
+    let res = await fetchWithTimeout(url, {}, TRANSFER_TIMEOUT_MS);
     if (res.status === 401 || res.status === 403) {
       this.urlCache.delete(remotePath);
       url = await this.getDownloadUrl(remotePath, true);
-      res = await fetch(url);
+      res = await fetchWithTimeout(url, {}, TRANSFER_TIMEOUT_MS);
     }
     if (!res.ok) throw new Error(`Cloudreve V4 download failed (${res.status})`);
     return Buffer.from(await res.arrayBuffer());
@@ -428,15 +460,19 @@ export class CloudreveV4StorageProvider implements StorageProvider {
 
   async getObjectRange(remotePath: string, start: number, end: number): Promise<Buffer> {
     let url = await this.getDownloadUrl(remotePath);
-    let res = await fetch(url, {
-      headers: { Range: `bytes=${start}-${end}` },
-    });
+    let res = await fetchWithTimeout(
+      url,
+      { headers: { Range: `bytes=${start}-${end}` } },
+      TRANSFER_TIMEOUT_MS
+    );
     if (res.status === 401 || res.status === 403) {
       this.urlCache.delete(remotePath);
       url = await this.getDownloadUrl(remotePath, true);
-      res = await fetch(url, {
-        headers: { Range: `bytes=${start}-${end}` },
-      });
+      res = await fetchWithTimeout(
+        url,
+        { headers: { Range: `bytes=${start}-${end}` } },
+        TRANSFER_TIMEOUT_MS
+      );
     }
     if (!res.ok) throw new Error(`Cloudreve V4 range download failed (${res.status})`);
     const buf = Buffer.from(await res.arrayBuffer());

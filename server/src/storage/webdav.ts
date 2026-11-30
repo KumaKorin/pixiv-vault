@@ -31,10 +31,10 @@ export class WebDavStorageProvider implements StorageProvider {
     let current = '';
     for (const part of parts) {
       current += `/${part}`;
-      const exists = await this.client.exists(current);
+      const exists = await this.client.exists(current, { signal: AbortSignal.timeout(30_000) });
       if (!exists) {
         try {
-          await this.client.createDirectory(current);
+          await this.client.createDirectory(current, { signal: AbortSignal.timeout(30_000) });
         } catch {
           // Ignore race condition if already created
         }
@@ -48,7 +48,10 @@ export class WebDavStorageProvider implements StorageProvider {
     if (dir && dir !== '/') {
       await this.ensureDir(dir);
     }
-    await this.client.putFileContents(target, data, { overwrite: true });
+    await this.client.putFileContents(target, data, {
+      overwrite: true,
+      signal: AbortSignal.timeout(120_000),
+    });
   }
 
   private toBuffer(result: unknown): Buffer {
@@ -62,7 +65,10 @@ export class WebDavStorageProvider implements StorageProvider {
 
   async getObject(remotePath: string): Promise<Buffer> {
     const target = this.resolvePath(remotePath);
-    const result = await this.client.getFileContents(target, { format: 'binary' });
+    const result = await this.client.getFileContents(target, {
+      format: 'binary',
+      signal: AbortSignal.timeout(120_000),
+    });
     return this.toBuffer(result);
   }
 
@@ -72,6 +78,7 @@ export class WebDavStorageProvider implements StorageProvider {
       const result = await this.client.getFileContents(target, {
         format: 'binary',
         headers: { Range: `bytes=${start}-${end}` },
+        signal: AbortSignal.timeout(60_000),
       });
       const buf = this.toBuffer(result);
       // Fallback if server ignored Range and returned full file
@@ -87,13 +94,17 @@ export class WebDavStorageProvider implements StorageProvider {
   }
 
   async exists(remotePath: string): Promise<boolean> {
-    return this.client.exists(this.resolvePath(remotePath));
+    return this.client.exists(this.resolvePath(remotePath), {
+      signal: AbortSignal.timeout(30_000),
+    });
   }
 
   async statObject(remotePath: string): Promise<StorageObjectStat> {
     const target = this.resolvePath(remotePath);
     try {
-      const raw = (await this.client.stat(target)) as FileStat | ResponseDataDetailed<FileStat>;
+      const raw = (await this.client.stat(target, {
+        signal: AbortSignal.timeout(30_000),
+      })) as FileStat | ResponseDataDetailed<FileStat>;
       const stat = 'data' in raw ? raw.data : raw;
       return {
         exists: true,

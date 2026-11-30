@@ -698,10 +698,15 @@ export async function migrateStorageFiles(
         db.prepare('DELETE FROM artwork_files WHERE id = ?').run(f.id);
       }
     } catch (err) {
+      if (err instanceof JobCancelledError) throw err;
       failed++;
       const msg = `${f.artwork_id}/${f.file_role}/${f.page_index}: ${(err as Error).message}`;
       if (errors.length < 20) errors.push(msg);
       console.error('[migrate] failed:', msg);
+    }
+    const processed = migrated + skipped + failed;
+    if (processed > 0 && processed % 50 === 0) {
+      console.warn(`[migrate] progress: ${processed}/${files.length} (migrated=${migrated}, skipped=${skipped}, failed=${failed})`);
     }
   }
 

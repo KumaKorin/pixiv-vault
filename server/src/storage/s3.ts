@@ -48,7 +48,8 @@ export class S3StorageProvider implements StorageProvider {
         Bucket: this.bucket,
         Key: this.resolveKey(remotePath),
         Body: data,
-      })
+      }),
+      { abortSignal: AbortSignal.timeout(120_000) }
     );
   }
 
@@ -57,7 +58,8 @@ export class S3StorageProvider implements StorageProvider {
       new GetObjectCommand({
         Bucket: this.bucket,
         Key: this.resolveKey(remotePath),
-      })
+      }),
+      { abortSignal: AbortSignal.timeout(120_000) }
     );
     const bytes = await res.Body?.transformToByteArray();
     if (!bytes) throw new Error('Empty S3 response body');
@@ -70,7 +72,8 @@ export class S3StorageProvider implements StorageProvider {
         Bucket: this.bucket,
         Key: this.resolveKey(remotePath),
         Range: `bytes=${start}-${end}`,
-      })
+      }),
+      { abortSignal: AbortSignal.timeout(60_000) }
     );
     const bytes = await res.Body?.transformToByteArray();
     if (!bytes) throw new Error('Empty S3 range response');
@@ -88,7 +91,8 @@ export class S3StorageProvider implements StorageProvider {
         new HeadObjectCommand({
           Bucket: this.bucket,
           Key: this.resolveKey(remotePath),
-        })
+        }),
+        { abortSignal: AbortSignal.timeout(30_000) }
       );
       const sha256 = res.ChecksumSHA256
         ? Buffer.from(res.ChecksumSHA256, 'base64').toString('hex')

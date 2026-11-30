@@ -13,6 +13,7 @@ import {
 import {
   createStorageProvider,
   getStorageRow,
+  invalidateStorageProviderCache,
   parseStorageConfig,
   readFileByRecord,
   readFileRangeByRecord,
@@ -1067,6 +1068,7 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
         body.is_default !== undefined ? (body.is_default ? 1 : 0) : existing.is_default,
         Number(id)
       );
+      invalidateStorageProviderCache(Number(id));
       return { ok: true };
     }
   );
@@ -1345,6 +1347,7 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
       }
 
       db.prepare('DELETE FROM storage_backends WHERE id = ?').run(storageId);
+      invalidateStorageProviderCache(storageId);
       return { ok: true };
     }
   );
