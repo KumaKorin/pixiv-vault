@@ -11,7 +11,6 @@ import {
   Lock,
   Plus,
   RefreshCw,
-  RotateCcw,
   Send,
   Shield,
   Trash2,
@@ -277,7 +276,11 @@ export function SettingsPage() {
     } else {
       setStCrBaseUrl(cfg.baseUrl || '');
       setStCrClientId(cfg.clientId || '');
-      setStCrClientSecret(cfg.clientSecret || '');
+      // The backend returns a mask here; treat it as "leave unchanged" rather
+      // than sending the mask back (an empty value is what PATCH preserves).
+      setStCrClientSecret(
+        cfg.clientSecret && cfg.clientSecret !== '••••••••' ? cfg.clientSecret : ''
+      );
       setStCrRedirectUri(
         cfg.redirectUri || `${window.location.origin}/oauth/cloudreve/callback`
       );
@@ -829,30 +832,12 @@ export function SettingsPage() {
                         <span className="text-emerald-400">{totalCount}</span>
                       </span>
                     </div>
-                    <div className="flex items-center gap-3">
-                      {failedCount > 0 && (
-                        <button
-                          onClick={async () => {
-                            try {
-                              const res = await api.retryFailedJobs();
-                              flash(`已重新排队 ${res.requeued} 个失败任务`);
-                              loadJobs(jobsPage);
-                            } catch (err) {
-                              flash(`重试失败任务出错：${(err as Error).message}`);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg bg-rose-500/15 px-2.5 py-1 text-xs font-medium text-rose-300 hover:bg-rose-500/25"
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" /> 重试全部失败 ({failedCount})
-                        </button>
-                      )}
-                      <button
-                        onClick={() => loadJobs(jobsPage)}
-                        className="inline-flex items-center gap-1 text-xs text-[#e06e87] hover:underline"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" /> 刷新
-                      </button>
-                    </div>
+                    <button
+                      onClick={() => loadJobs(jobsPage)}
+                      className="inline-flex items-center gap-1 text-xs text-[#e06e87] hover:underline"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" /> 刷新
+                    </button>
                   </div>
 
                   {/* Running Jobs Section */}
@@ -1592,6 +1577,12 @@ export function SettingsPage() {
                   }
                   className="w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-xs text-white"
                 />
+
+                {editingStorageId !== null && !stCrClientSecret && (
+                  <div className="rounded-lg bg-amber-950/60 px-3 py-1.5 text-xs text-amber-300">
+                    重新授权需要 Client Secret：请在上面的输入框里填一次（不会回显，留空表示沿用已保存的值）
+                  </div>
+                )}
 
                 {stCrAccessToken && (
                   <div className="rounded-lg bg-emerald-950/60 px-3 py-1.5 text-xs text-emerald-300">
