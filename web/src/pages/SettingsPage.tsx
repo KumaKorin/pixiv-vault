@@ -1864,6 +1864,16 @@ export function SettingsPage() {
 
             {/* Danger Zone: Purge & Delete */}
             <div className="space-y-3 border-t border-white/10 pt-4">
+              <button
+                onClick={() => {
+                  const target = selectedStorage;
+                  setSelectedStorage(null);
+                  openEditStorage(target);
+                }}
+                className="w-full rounded-xl border border-[#e06e87]/60 bg-[#121212] py-2 text-xs font-medium text-[#e06e87] hover:bg-[#2a2a2a]"
+              >
+                编辑存储配置（地址 / 密钥 / Token / 根目录）
+              </button>
               {purgeConfirmOpen ? (
                 <div className="space-y-2.5 rounded-xl border border-rose-700/60 bg-rose-950/30 p-3.5">
                   <div className="text-xs font-semibold text-rose-300">

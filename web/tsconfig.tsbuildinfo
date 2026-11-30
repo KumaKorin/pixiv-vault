@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/main.tsx","./src/api/client.ts","./src/components/authgate.tsx","./src/components/ugoiracanvasplayer.tsx","./src/pages/artworkdetailpage.tsx","./src/pages/gallerypage.tsx","./src/pages/settingspage.tsx"],"version":"5.9.3"}
+{"root":["./src/App.tsx","./src/main.tsx","./src/api/client.ts","./src/components/AuthGate.tsx","./src/components/UgoiraCanvasPlayer.tsx","./src/pages/ArtworkDetailPage.tsx","./src/pages/GalleryPage.tsx","./src/pages/SettingsPage.tsx"],"version":"5.9.3"}
