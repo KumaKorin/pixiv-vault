@@ -1519,6 +1519,7 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
         setSetting(k, String(v));
       }
       resetProxyDispatcher();
+      void processQueue();
       return { ok: true };
     }
   );

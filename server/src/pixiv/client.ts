@@ -193,18 +193,40 @@ export class PixivClient {
   private credentials: string;
   private accessToken: string | null = null;
   private tokenExpiresAt = 0;
+  private signal?: AbortSignal;
   public pixivUserId: string | null = null;
 
-  constructor(authType: 'refresh_token' | 'cookie', credentials: string, pixivUserId?: string | null) {
+  constructor(
+    authType: 'refresh_token' | 'cookie',
+    credentials: string,
+    pixivUserId?: string | null,
+    signal?: AbortSignal
+  ) {
     this.authType = authType;
     this.credentials = credentials.trim();
     this.pixivUserId = pixivUserId || null;
+    this.signal = signal;
   }
 
   private async delay(): Promise<void> {
+    if (this.signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
     const ms = Number(getSetting('request_delay_ms', '1200'));
     if (ms > 0) {
-      await new Promise((r) => setTimeout(r, ms));
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          this.signal?.removeEventListener('abort', onAbort);
+          resolve();
+        }, ms);
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(new DOMException('Aborted', 'AbortError'));
+        };
+        if (this.signal) {
+          this.signal.addEventListener('abort', onAbort, { once: true });
+        }
+      });
     }
   }
 
@@ -233,6 +255,7 @@ export class PixivClient {
 
     const res = await pixivFetch('https://oauth.secure.pixiv.net/auth/token', {
       method: 'POST',
+      signal: this.signal,
       headers: {
         'User-Agent': APP_USER_AGENT,
         'X-Client-Time': isoTime,
@@ -264,6 +287,7 @@ export class PixivClient {
     await this.delay();
     const token = await this.ensureAccessToken();
     const res = await pixivFetch(url, {
+      signal: this.signal,
       headers: {
         Authorization: `Bearer ${token}`,
         'User-Agent': APP_USER_AGENT,
@@ -289,6 +313,7 @@ export class PixivClient {
       ? this.credentials
       : `PHPSESSID=${this.credentials}`;
     const res = await pixivFetch(url, {
+      signal: this.signal,
       headers: {
         Cookie: cookieHeader,
         Referer: 'https://www.pixiv.net/',
@@ -639,6 +664,7 @@ export class PixivClient {
 
   async downloadBinary(url: string): Promise<{ data: Buffer; mimeType: string }> {
     const res = await pixivFetch(url, {
+      signal: this.signal,
       headers: {
         Referer: 'https://www.pixiv.net/',
         'User-Agent': APP_USER_AGENT,

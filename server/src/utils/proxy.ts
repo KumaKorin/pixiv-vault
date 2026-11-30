@@ -49,12 +49,18 @@ function getDispatcher(): Dispatcher | undefined {
 }
 
 export async function pixivFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const timeoutSignal = AbortSignal.timeout(60_000);
+  const signal = init.signal
+    ? AbortSignal.any([init.signal, timeoutSignal])
+    : timeoutSignal;
+  const reqInit: RequestInit = { ...init, signal };
+
   const dispatcher = getDispatcher();
   if (!dispatcher) {
-    return fetch(url, init);
+    return fetch(url, reqInit);
   }
   return undiciFetch(url, {
-    ...(init as any),
+    ...(reqInit as any),
     dispatcher,
   }) as unknown as Promise<Response>;
 }

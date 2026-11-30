@@ -34,7 +34,8 @@ export async function generateThumbnail(
 export async function convertUgoiraToHevc(
   zipBuffer: Buffer,
   frames: UgoiraFrame[],
-  artworkId: string
+  artworkId: string,
+  signal?: AbortSignal
 ): Promise<Buffer> {
   const workDir = path.join(config.dataDir, 'temp', `ugoira_${artworkId}_${Date.now()}`);
   await fs.mkdir(workDir, { recursive: true });
@@ -85,7 +86,7 @@ export async function convertUgoiraToHevc(
         'medium',
         outPath,
       ],
-      { cwd: workDir, timeout: 120_000 }
+      { cwd: workDir, timeout: 120_000, signal }
     );
 
     return await fs.readFile(outPath);

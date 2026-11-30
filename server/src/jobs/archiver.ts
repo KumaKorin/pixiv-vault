@@ -26,7 +26,10 @@ import {
 } from '../utils/crypto.js';
 import type { FileMetaData, StorageBackendRow, StorageProvider } from '../storage/types.js';
 
-export function getClientForAccount(accountId?: number | null): {
+export function getClientForAccount(
+  accountId?: number | null,
+  signal?: AbortSignal
+): {
   client: PixivClient;
   accountId: number;
   storageId: number;
@@ -43,7 +46,7 @@ export function getClientForAccount(accountId?: number | null): {
     throw new Error('No enabled Pixiv account found. Please add a Pixiv account first.');
   }
   const creds = decryptCredential(row.encrypted_credentials);
-  const client = new PixivClient(row.auth_type, creds, row.pixiv_user_id);
+  const client = new PixivClient(row.auth_type, creds, row.pixiv_user_id, signal);
   const storageId = row.storage_id || getDefaultStorageRow().id;
   return { client, accountId: row.id, storageId };
 }
@@ -124,8 +127,10 @@ export async function archiveIllust(
   signal?: AbortSignal
 ): Promise<void> {
   throwIfAborted(signal);
-  const { client, accountId: resolvedAccId, storageId: accStorageId } =
-    getClientForAccount(accountId);
+  const { client, accountId: resolvedAccId, storageId: accStorageId } = getClientForAccount(
+    accountId,
+    signal
+  );
   const storageId = overrideStorageId || accStorageId;
 
   let illust;
@@ -193,7 +198,7 @@ export async function archiveIllust(
     });
 
     // 3. HEVC MP4 -> /:artistId/:artworkId/:artworkId.mp4
-    const hevcBuf = await convertUgoiraToHevc(zipBuf, meta.frames, artworkId);
+    const hevcBuf = await convertUgoiraToHevc(zipBuf, meta.frames, artworkId, signal);
     const hevcLogical = `${illust.artist.artist_id}/${artworkId}/${artworkId}.mp4`;
     const hevcUp = await uploadWithStoragePolicy(storageId, hevcLogical, hevcBuf, 'video/mp4');
     uploadedPaths.push(hevcUp.remotePath);
@@ -336,8 +341,10 @@ export async function archiveNovel(
   signal?: AbortSignal
 ): Promise<void> {
   throwIfAborted(signal);
-  const { client, accountId: resolvedAccId, storageId: accStorageId } =
-    getClientForAccount(accountId);
+  const { client, accountId: resolvedAccId, storageId: accStorageId } = getClientForAccount(
+    accountId,
+    signal
+  );
   const storageId = overrideStorageId || accStorageId;
 
   let novel;

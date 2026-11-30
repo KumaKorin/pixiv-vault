@@ -39,6 +39,10 @@ export function cancelJob(jobId: number): {
   ).run(jobId);
 
   runningJobControllers.get(jobId)?.abort();
+  // Immediately kick the queue so the freed worker slot picks up the next pending job.
+  setImmediate(() => {
+    void processQueue();
+  });
   return { found: true, cancelled: true };
 }
 
@@ -85,7 +89,7 @@ export async function runAccountBaseline(accountId: number, signal?: AbortSignal
   const snapshotId = Number(snapRes.lastInsertRowid);
 
   try {
-    const { client, storageId } = getClientForAccount(accountId);
+    const { client, storageId } = getClientForAccount(accountId, signal);
 
     const allActiveIllusts = new Map<string, 'public' | 'private'>();
     const allDeletedIds = new Set<string>();
@@ -280,7 +284,7 @@ export async function syncArtist(
   throwIfAborted(signal);
   const [artistId, mode] = target.split(':');
   const forceAllWorks = mode === 'all';
-  const { client, accountId: accId, storageId } = getClientForAccount(accountId);
+  const { client, accountId: accId, storageId } = getClientForAccount(accountId, signal);
   const info = await client.getArtistDetail(artistId);
   await upsertArtist(info, client);
 
@@ -336,6 +340,63 @@ function claimNextPendingJob(): any | undefined {
   return upd.changes > 0 ? job : undefined;
 }
 
+async function runJobWithAbort(job: any, signal: AbortSignal): Promise<void> {
+  const execPromise = (async () => {
+    const extra = JSON.parse(job.extra_json || '{}') as { visibility?: 'public' | 'private' };
+    if (job.job_type === 'artwork') {
+      await archiveIllust(
+        job.target_id,
+        job.account_id,
+        job.storage_id,
+        extra.visibility || 'public',
+        signal
+      );
+    } else if (job.job_type === 'novel') {
+      await archiveNovel(
+        job.target_id,
+        job.account_id,
+        job.storage_id,
+        extra.visibility || 'public',
+        signal
+      );
+    } else if (job.job_type === 'baseline') {
+      await runAccountBaseline(Number(job.target_id), signal);
+    } else if (job.job_type === 'artist') {
+      await syncArtist(job.target_id, job.account_id, signal);
+    } else if (job.job_type === 'migrate') {
+      const [fromId, toId, delFlag] = String(job.target_id).split(':').map(Number);
+      const res = await migrateStorageFiles(fromId, toId, delFlag === 1, signal);
+      if (res.failed > 0) {
+        // Partial failure must be visible: job retries (resumable) and ultimately alerts.
+        throw new Error(
+          `migration: ${res.migrated} migrated, ${res.skipped} skipped, ${res.failed} failed — ${res.errors[0] ?? ''}`
+        );
+      }
+    }
+  })();
+
+  // Prevent unhandled rejection if aborted early while an underlying SDK call settles later.
+  execPromise.catch(() => {});
+
+  if (signal.aborted) {
+    throw new JobCancelledError();
+  }
+
+  let abortListener: (() => void) | undefined;
+  const abortPromise = new Promise<never>((_, reject) => {
+    abortListener = () => reject(new JobCancelledError());
+    signal.addEventListener('abort', abortListener, { once: true });
+  });
+
+  try {
+    await Promise.race([execPromise, abortPromise]);
+  } finally {
+    if (abortListener) {
+      signal.removeEventListener('abort', abortListener);
+    }
+  }
+}
+
 async function runWorkerLoop(): Promise<void> {
   activeWorkerCount++;
   try {
@@ -347,37 +408,7 @@ async function runWorkerLoop(): Promise<void> {
       runningJobControllers.set(job.id, controller);
 
       try {
-        const extra = JSON.parse(job.extra_json || '{}') as { visibility?: 'public' | 'private' };
-        if (job.job_type === 'artwork') {
-          await archiveIllust(
-            job.target_id,
-            job.account_id,
-            job.storage_id,
-            extra.visibility || 'public',
-            controller.signal
-          );
-        } else if (job.job_type === 'novel') {
-          await archiveNovel(
-            job.target_id,
-            job.account_id,
-            job.storage_id,
-            extra.visibility || 'public',
-            controller.signal
-          );
-        } else if (job.job_type === 'baseline') {
-          await runAccountBaseline(Number(job.target_id), controller.signal);
-        } else if (job.job_type === 'artist') {
-          await syncArtist(job.target_id, job.account_id, controller.signal);
-        } else if (job.job_type === 'migrate') {
-          const [fromId, toId, delFlag] = String(job.target_id).split(':').map(Number);
-          const res = await migrateStorageFiles(fromId, toId, delFlag === 1, controller.signal);
-          if (res.failed > 0) {
-            // Partial failure must be visible: job retries (resumable) and ultimately alerts.
-            throw new Error(
-              `migration: ${res.migrated} migrated, ${res.skipped} skipped, ${res.failed} failed — ${res.errors[0] ?? ''}`
-            );
-          }
-        }
+        await runJobWithAbort(job, controller.signal);
 
         if (!controller.signal.aborted) {
           db.prepare(
@@ -390,6 +421,7 @@ async function runWorkerLoop(): Promise<void> {
           .get(job.id) as { status?: string } | undefined;
         if (
           err instanceof JobCancelledError ||
+          (err as Error).name === 'AbortError' ||
           controller.signal.aborted ||
           cur?.status === 'cancelled'
         ) {
