@@ -117,7 +117,7 @@ export function initDatabase(): void {
       target_id TEXT NOT NULL,
       account_id INTEGER REFERENCES pixiv_accounts(id) ON DELETE SET NULL,
       storage_id INTEGER REFERENCES storage_backends(id) ON DELETE SET NULL,
-      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'running', 'completed', 'failed')),
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'running', 'completed', 'failed', 'cancelled')),
       retry_count INTEGER NOT NULL DEFAULT 0,
       max_retries INTEGER NOT NULL DEFAULT 3,
       next_retry_at TEXT,
@@ -168,11 +168,14 @@ export function initDatabase(): void {
     db.exec('ALTER TABLE pixiv_accounts ADD COLUMN avatar_url TEXT;');
   }
 
-  // Ensure sync_jobs allows 'migrate' if table was created earlier without it
+  // Ensure sync_jobs allows 'migrate' and 'cancelled' if table was created earlier without them
   const syncJobsSql = db
     .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='sync_jobs'")
     .get() as { sql?: string } | undefined;
-  if (syncJobsSql?.sql && !syncJobsSql.sql.includes("'migrate'")) {
+  if (
+    syncJobsSql?.sql &&
+    (!syncJobsSql.sql.includes("'migrate'") || !syncJobsSql.sql.includes("'cancelled'"))
+  ) {
     db.exec(`
       PRAGMA foreign_keys = OFF;
       CREATE TABLE sync_jobs_new (
@@ -181,7 +184,7 @@ export function initDatabase(): void {
         target_id TEXT NOT NULL,
         account_id INTEGER REFERENCES pixiv_accounts(id) ON DELETE SET NULL,
         storage_id INTEGER REFERENCES storage_backends(id) ON DELETE SET NULL,
-        status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'running', 'completed', 'failed')),
+        status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'running', 'completed', 'failed', 'cancelled')),
         retry_count INTEGER NOT NULL DEFAULT 0,
         max_retries INTEGER NOT NULL DEFAULT 3,
         next_retry_at TEXT,
@@ -255,6 +258,7 @@ export function initDatabase(): void {
   const defaultSettings: Record<string, string> = {
     max_retries: '3',
     retry_delay_seconds: '30',
+    job_concurrency: '2',
     request_delay_ms: '1200',
     setup_completed: '0',
     web_access_key_hash: '',

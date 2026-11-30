@@ -111,7 +111,7 @@ export interface SyncJob {
   id: number;
   job_type: string;
   target_id: string;
-  status: 'pending' | 'running' | 'completed' | 'failed';
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
   retry_count: number;
   max_retries: number;
   last_error: string | null;
@@ -155,6 +155,21 @@ export const api = {
 
   getArtists: (followed?: boolean) =>
     req<Artist[]>(`/api/artists${followed ? '?followed=1' : ''}`),
+  getArtistsPage: (params: {
+    followed?: '0' | '1';
+    q?: string;
+    page?: number;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params.followed !== undefined) qs.set('followed', params.followed);
+    if (params.q) qs.set('q', params.q);
+    qs.set('page', String(params.page ?? 1));
+    qs.set('limit', String(params.limit ?? 18));
+    return req<{ items: Artist[]; total: number; page: number; limit: number }>(
+      `/api/artists?${qs.toString()}`
+    );
+  },
   followArtist: (artistId: string, autoSyncWorks = false) =>
     req<{ ok: boolean }>('/api/artists/follow', {
       method: 'POST',
@@ -238,6 +253,7 @@ export const api = {
     }>(`/api/jobs?${qs.toString()}`);
   },
   retryJob: (id: number) => req<{ ok: boolean }>(`/api/jobs/${id}/retry`, { method: 'POST' }),
+  cancelJob: (id: number) => req<{ ok: boolean }>(`/api/jobs/${id}/cancel`, { method: 'POST' }),
   retryFailedJobs: () =>
     req<{ ok: boolean; requeued: number }>('/api/jobs/retry-failed', { method: 'POST' }),
   getSnapshots: () => req<any[]>('/api/snapshots'),

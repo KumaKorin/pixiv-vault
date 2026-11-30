@@ -12,6 +12,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Search,
   Send,
   Shield,
   Trash2,
@@ -48,8 +49,8 @@ const TAB_META: Record<
     addLabel: '添加存储',
   },
   artists: {
-    title: '关注画师列表',
-    desc: '自动定期拉取关注画师资料，点击画师卡片查看完整信息',
+    title: '画师管理',
+    desc: '已关注的画师优先置顶并支持独立分页，其余收录画师归档于下方，支持按名称或 ID 检索',
     icon: Users,
     addLabel: '关注画师',
   },
@@ -100,7 +101,14 @@ export function SettingsPage() {
 
   const [accounts, setAccounts] = useState<PixivAccount[]>([]);
   const [storages, setStorages] = useState<StorageBackend[]>([]);
-  const [artists, setArtists] = useState<Artist[]>([]);
+  const [followedArtists, setFollowedArtists] = useState<Artist[]>([]);
+  const [followedTotal, setFollowedTotal] = useState(0);
+  const [followedPage, setFollowedPage] = useState(1);
+  const [archivedArtists, setArchivedArtists] = useState<Artist[]>([]);
+  const [archivedTotal, setArchivedTotal] = useState(0);
+  const [archivedPage, setArchivedPage] = useState(1);
+  const [artistQueryDraft, setArtistQueryDraft] = useState('');
+  const [artistQuery, setArtistQuery] = useState('');
   const [jobs, setJobs] = useState<SyncJob[]>([]);
   const [runningJobs, setRunningJobs] = useState<SyncJob[]>([]);
   const [jobsSummary, setJobsSummary] = useState<Array<{ status: string; count: number }>>([]);
@@ -191,6 +199,29 @@ export function SettingsPage() {
   const [authApiEnabled, setAuthApiEnabled] = useState(false);
   const [authApiKey, setAuthApiKey] = useState('');
 
+  const loadArtists = async (
+    fPage = followedPage,
+    aPage = archivedPage,
+    query = artistQuery
+  ) => {
+    const [fRes, aRes] = await Promise.all([
+      api.getArtistsPage({ followed: '1', q: query || undefined, page: fPage, limit: 18 }),
+      api.getArtistsPage({ followed: '0', q: query || undefined, page: aPage, limit: 18 }),
+    ]);
+    if (fRes.items.length === 0 && fPage > 1) {
+      setFollowedPage(Math.max(1, Math.ceil(fRes.total / 18)));
+    } else {
+      setFollowedArtists(fRes.items);
+    }
+    setFollowedTotal(fRes.total);
+    if (aRes.items.length === 0 && aPage > 1) {
+      setArchivedPage(Math.max(1, Math.ceil(aRes.total / 18)));
+    } else {
+      setArchivedArtists(aRes.items);
+    }
+    setArchivedTotal(aRes.total);
+  };
+
   const loadJobs = async (page = jobsPage) => {
     const j = await api.getJobs(page, 20);
     setJobs(j.jobs);
@@ -200,17 +231,39 @@ export function SettingsPage() {
   };
 
   const loadAll = async () => {
-    const [a, s, ar, j, st, auth] = await Promise.all([
+    const [a, s, fRes, aRes, j, st, auth] = await Promise.all([
       api.getAccounts(),
       api.getStorages(),
-      api.getArtists(),
+      api.getArtistsPage({
+        followed: '1',
+        q: artistQuery || undefined,
+        page: followedPage,
+        limit: 18,
+      }),
+      api.getArtistsPage({
+        followed: '0',
+        q: artistQuery || undefined,
+        page: archivedPage,
+        limit: 18,
+      }),
       api.getJobs(jobsPage, 20),
       api.getSettings(),
       api.getAuthStatus(),
     ]);
     setAccounts(a);
     setStorages(s);
-    setArtists(ar);
+    if (fRes.items.length === 0 && followedPage > 1) {
+      setFollowedPage(Math.max(1, Math.ceil(fRes.total / 18)));
+    } else {
+      setFollowedArtists(fRes.items);
+    }
+    setFollowedTotal(fRes.total);
+    if (aRes.items.length === 0 && archivedPage > 1) {
+      setArchivedPage(Math.max(1, Math.ceil(aRes.total / 18)));
+    } else {
+      setArchivedArtists(aRes.items);
+    }
+    setArchivedTotal(aRes.total);
     setJobs(j.jobs);
     setRunningJobs(j.running || []);
     setJobsTotal(j.total || 0);
@@ -223,6 +276,11 @@ export function SettingsPage() {
   useEffect(() => {
     loadAll().catch(console.error);
   }, []);
+
+  useEffect(() => {
+    if (tab !== 'artists') return;
+    loadArtists(followedPage, archivedPage, artistQuery).catch(() => {});
+  }, [tab, followedPage, archivedPage, artistQuery]);
 
   useEffect(() => {
     if (tab !== 'jobs') return;
@@ -650,79 +708,199 @@ export function SettingsPage() {
 
       {/* TAB 3: ARTISTS */}
       {tab === 'artists' &&
-        (artists.length === 0 ? (
-          <div
-            key="tab-artists-empty"
-            className="pv-page-enter rounded-2xl border border-dashed border-white/15 bg-[#212121]/40 py-16 text-center text-sm text-neutral-400"
-          >
-            暂未关注任何画师，点击右上角「关注画师」开始添加。
-          </div>
-        ) : (
-          <div key="tab-artists" className="pv-page-enter grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {artists.map((ar) => (
-              <div
-                key={ar.artist_id}
-                onClick={() => setSelectedArtist(ar)}
-                className="flex cursor-pointer items-center justify-between rounded-2xl border border-white/10 bg-[#212121] p-4 transition duration-200 hover:-translate-y-0.5 hover:border-[#e06e87]/60 hover:shadow-lg hover:shadow-[#e06e87]/10"
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  {ar.avatar_local_path ? (
-                    <img
-                      src={`/api/${ar.avatar_local_path}`}
-                      alt={ar.name}
-                      className="h-10 w-10 shrink-0 rounded-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#121212]">
-                      <User className="h-5 w-5 text-neutral-400" />
-                    </div>
-                  )}
-                  <div className="min-w-0">
-                    <div className="truncate font-semibold text-white">{ar.name}</div>
-                    <div className="text-xs text-neutral-400">
-                      ID: {ar.artist_id} · 作品: {ar.artwork_count}
-                    </div>
+        (() => {
+          const ARTIST_PAGE_SIZE = 18;
+          const followedTotalPages = Math.max(1, Math.ceil(followedTotal / ARTIST_PAGE_SIZE));
+          const archivedTotalPages = Math.max(1, Math.ceil(archivedTotal / ARTIST_PAGE_SIZE));
+
+          const renderArtistCard = (ar: Artist) => (
+            <div
+              key={ar.artist_id}
+              onClick={() => setSelectedArtist(ar)}
+              className="flex cursor-pointer items-center justify-between rounded-2xl border border-white/10 bg-[#212121] p-4 transition duration-200 hover:-translate-y-0.5 hover:border-[#e06e87]/60 hover:shadow-lg hover:shadow-[#e06e87]/10"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                {ar.avatar_local_path ? (
+                  <img
+                    src={`/api/${ar.avatar_local_path}`}
+                    alt={ar.name}
+                    className="h-10 w-10 shrink-0 rounded-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#121212]">
+                    <User className="h-5 w-5 text-neutral-400" />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <div className="truncate font-semibold text-white">{ar.name}</div>
+                  <div className="text-xs text-neutral-400">
+                    ID: {ar.artist_id} · 作品: {ar.artwork_count}
                   </div>
                 </div>
-                <div className="flex shrink-0 gap-2" onClick={(e) => e.stopPropagation()}>
-                  <button
-                    onClick={async () => {
-                      await api.syncArtist(ar.artist_id);
-                      flash(`已触发画师 ${ar.name} 信息同步`);
-                    }}
-                    className="rounded-lg bg-[#121212] px-2.5 py-1 text-xs text-[#e06e87] hover:bg-[#2c2c2c]"
-                  >
-                    拉取
-                  </button>
-                  <button
-                    onClick={async () => {
-                      await api.updateArtist(ar.artist_id, { is_followed: !ar.is_followed });
-                      loadAll();
-                    }}
-                    className={`rounded-lg px-2.5 py-1 text-xs ${
-                      ar.is_followed
-                        ? 'bg-emerald-900/60 text-emerald-300'
-                        : 'bg-[#121212] text-neutral-400'
-                    }`}
-                  >
-                    {ar.is_followed ? '已关注' : '未关注'}
-                  </button>
-                </div>
               </div>
-            ))}
-          </div>
-        ))}
+              <div className="flex shrink-0 gap-2" onClick={(e) => e.stopPropagation()}>
+                <button
+                  onClick={async () => {
+                    await api.syncArtist(ar.artist_id);
+                    flash(`已触发画师 ${ar.name} 信息同步`, 'ok');
+                  }}
+                  className="rounded-lg bg-[#121212] px-2.5 py-1 text-xs text-[#e06e87] hover:bg-[#2c2c2c]"
+                >
+                  拉取
+                </button>
+                <button
+                  onClick={async () => {
+                    await api.updateArtist(ar.artist_id, { is_followed: !ar.is_followed });
+                    loadArtists(followedPage, archivedPage, artistQuery);
+                  }}
+                  className={`rounded-lg px-2.5 py-1 text-xs ${
+                    ar.is_followed
+                      ? 'bg-emerald-900/60 text-emerald-300'
+                      : 'bg-[#121212] text-neutral-400'
+                  }`}
+                >
+                  {ar.is_followed ? '已关注' : '未关注'}
+                </button>
+              </div>
+            </div>
+          );
+
+          const renderPager = (
+            pageNum: number,
+            totalPagesNum: number,
+            totalItems: number,
+            onChange: (next: number) => void
+          ) =>
+            totalPagesNum > 1 && (
+              <div className="flex items-center justify-between border-t border-white/10 pt-3 text-xs">
+                <button
+                  disabled={pageNum <= 1}
+                  onClick={() => onChange(Math.max(1, pageNum - 1))}
+                  className="rounded-lg border border-white/10 bg-[#121212] px-3 py-1 text-white hover:border-[#e06e87] disabled:opacity-40"
+                >
+                  上一页
+                </button>
+                <span className="text-neutral-400">
+                  第 {pageNum} / {totalPagesNum} 页（共 {totalItems} 位）
+                </span>
+                <button
+                  disabled={pageNum >= totalPagesNum}
+                  onClick={() => onChange(Math.min(totalPagesNum, pageNum + 1))}
+                  className="rounded-lg border border-white/10 bg-[#121212] px-3 py-1 text-white hover:border-[#e06e87] disabled:opacity-40"
+                >
+                  下一页
+                </button>
+              </div>
+            );
+
+          return (
+            <div key="tab-artists" className="pv-page-enter space-y-6">
+              {/* Artist Search Bar */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setFollowedPage(1);
+                  setArchivedPage(1);
+                  setArtistQuery(artistQueryDraft.trim());
+                }}
+                className="flex gap-2 rounded-2xl border border-white/10 bg-[#212121] p-3.5"
+              >
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-neutral-500" />
+                  <input
+                    type="text"
+                    value={artistQueryDraft}
+                    onChange={(e) => setArtistQueryDraft(e.target.value)}
+                    placeholder="搜索画师名称、Pixiv ID 或账号..."
+                    className="w-full rounded-xl border border-white/10 bg-[#121212] py-2 pr-3 pl-9 text-sm text-white placeholder-neutral-500 focus:border-[#e06e87] focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-[#e06e87] px-4 py-2 text-sm font-medium text-white hover:bg-[#ea859b]"
+                >
+                  搜索
+                </button>
+                {artistQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setArtistQueryDraft('');
+                      setArtistQuery('');
+                      setFollowedPage(1);
+                      setArchivedPage(1);
+                    }}
+                    className="rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-neutral-300 hover:bg-[#2c2c2c]"
+                  >
+                    清除
+                  </button>
+                )}
+              </form>
+
+              {/* Section 1: Followed Artists */}
+              <div className="space-y-3 rounded-2xl border border-white/10 bg-[#212121]/50 p-5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <h2 className="text-base font-semibold text-white">已关注画师</h2>
+                    <span className="rounded-full bg-[#e06e87]/15 px-2.5 py-0.5 text-xs font-semibold text-[#e06e87]">
+                      {followedTotal}
+                    </span>
+                  </div>
+                </div>
+
+                {followedArtists.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-white/10 bg-[#121212]/60 py-10 text-center text-xs text-neutral-400">
+                    {artistQuery
+                      ? '未找到匹配的已关注画师'
+                      : '暂未关注任何画师，点击右上角「关注画师」或在下方画师中点亮关注。'}
+                  </div>
+                ) : (
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {followedArtists.map(renderArtistCard)}
+                  </div>
+                )}
+
+                {renderPager(followedPage, followedTotalPages, followedTotal, setFollowedPage)}
+              </div>
+
+              {/* Section 2: Archived (Unfollowed) Artists */}
+              <div className="space-y-3 rounded-2xl border border-white/10 bg-[#212121]/50 p-5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <h2 className="text-base font-semibold text-white">已归档的画师</h2>
+                    <span className="rounded-full bg-[#121212] px-2.5 py-0.5 text-xs font-semibold text-neutral-300">
+                      {archivedTotal}
+                    </span>
+                  </div>
+                </div>
+
+                {archivedArtists.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-white/10 bg-[#121212]/60 py-10 text-center text-xs text-neutral-400">
+                    {artistQuery ? '未找到匹配的已归档画师' : '暂无其他已归档画师记录。'}
+                  </div>
+                ) : (
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {archivedArtists.map(renderArtistCard)}
+                  </div>
+                )}
+
+                {renderPager(archivedPage, archivedTotalPages, archivedTotal, setArchivedPage)}
+              </div>
+            </div>
+          );
+        })()}
 
       {/* TAB 4: JOBS & WEBHOOK */}
       {tab === 'jobs' && (
         <div key="tab-jobs" className="pv-page-enter grid gap-6 lg:grid-cols-[420px_1fr]">
           <div className="space-y-3 rounded-2xl border border-white/10 bg-[#212121] p-5">
             <h2 className="font-semibold text-white">重试策略与自定义 Webhook</h2>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-2.5">
               <label className="block text-xs text-neutral-400">
                 最大重试次数
                 <input
                   type="number"
+                  min={0}
                   value={settings.max_retries || '3'}
                   onChange={(e) => setSettings({ ...settings, max_retries: e.target.value })}
                   className="mt-1 w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
@@ -732,10 +910,22 @@ export function SettingsPage() {
                 重试间隔（秒）
                 <input
                   type="number"
+                  min={1}
                   value={settings.retry_delay_seconds || '30'}
                   onChange={(e) =>
                     setSettings({ ...settings, retry_delay_seconds: e.target.value })
                   }
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
+                />
+              </label>
+              <label className="block text-xs text-neutral-400">
+                并行任务数
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={settings.job_concurrency || '2'}
+                  onChange={(e) => setSettings({ ...settings, job_concurrency: e.target.value })}
                   className="mt-1 w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
                 />
               </label>
@@ -923,9 +1113,25 @@ export function SettingsPage() {
                               执行中
                             </span>
                           </div>
-                          <span className="text-neutral-500">
-                            重试 {j.retry_count}/{j.max_retries}
-                          </span>
+                          <div className="flex items-center gap-3">
+                            <span className="text-neutral-500">
+                              重试 {j.retry_count}/{j.max_retries}
+                            </span>
+                            <button
+                              onClick={async () => {
+                                try {
+                                  await api.cancelJob(j.id);
+                                  flash(`已取消任务 #${j.id}`, 'ok');
+                                  loadJobs(jobsPage);
+                                } catch (err) {
+                                  flash(`取消失败：${(err as Error).message}`, 'err');
+                                }
+                              }}
+                              className="rounded-lg bg-rose-500/15 px-2.5 py-1 text-rose-300 hover:bg-rose-500/25"
+                            >
+                              取消
+                            </button>
+                          </div>
                         </div>
                       ))
                     )}
@@ -953,6 +1159,8 @@ export function SettingsPage() {
                                   <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
                                 ) : j.status === 'completed' ? (
                                   <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                                ) : j.status === 'cancelled' ? (
+                                  <X className="h-4 w-4 shrink-0 text-neutral-400" />
                                 ) : (
                                   <Clock className="h-4 w-4 shrink-0 text-amber-400" />
                                 )}
@@ -964,19 +1172,42 @@ export function SettingsPage() {
                                     ? '排队中'
                                     : j.status === 'completed'
                                       ? '已完成'
-                                      : '失败'}
+                                      : j.status === 'cancelled'
+                                        ? '已取消'
+                                        : '失败'}
                                 </span>
                                 <span className="text-neutral-500">
                                   重试 {j.retry_count}/{j.max_retries}
                                 </span>
                               </div>
                               {j.last_error && (
-                                <div className="mt-1 truncate text-rose-400" title={j.last_error}>
+                                <div
+                                  className={`mt-1 truncate ${
+                                    j.status === 'cancelled' ? 'text-neutral-400' : 'text-rose-400'
+                                  }`}
+                                  title={j.last_error}
+                                >
                                   {j.last_error}
                                 </div>
                               )}
                             </div>
-                            {j.status === 'failed' && (
+                            {j.status === 'pending' && (
+                              <button
+                                onClick={async () => {
+                                  try {
+                                    await api.cancelJob(j.id);
+                                    flash(`已取消排队任务 #${j.id}`, 'ok');
+                                    loadJobs(jobsPage);
+                                  } catch (err) {
+                                    flash(`取消失败：${(err as Error).message}`, 'err');
+                                  }
+                                }}
+                                className="ml-3 shrink-0 rounded-lg bg-rose-500/15 px-2.5 py-1 text-rose-300 hover:bg-rose-500/25"
+                              >
+                                取消
+                              </button>
+                            )}
+                            {(j.status === 'failed' || j.status === 'cancelled') && (
                               <button
                                 onClick={async () => {
                                   await api.retryJob(j.id);

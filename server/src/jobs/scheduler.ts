@@ -3,20 +3,44 @@ import { CloudreveV4StorageProvider } from '../storage/cloudreve.js';
 import { createStorageProvider, parseStorageConfig } from '../storage/manager.js';
 import type { StorageBackendRow } from '../storage/types.js';
 import {
+  JobCancelledError,
   archiveIllust,
   archiveNovel,
   getClientForAccount,
   markArtworkDeleted,
   migrateStorageFiles,
+  throwIfAborted,
   upsertArtist,
 } from './archiver.js';
 import { PixivNotFoundError } from '../pixiv/client.js';
 import { sendFailureWebhook } from './webhook.js';
 
-let workerRunning = false;
+let activeWorkerCount = 0;
+const runningJobControllers = new Map<number, AbortController>();
 let schedulerTimer: NodeJS.Timeout | null = null;
 let queueTimer: NodeJS.Timeout | null = null;
 const keepaliveBackoffUntil = new Map<number, number>();
+
+export function cancelJob(jobId: number): {
+  found: boolean;
+  cancelled: boolean;
+  status?: string;
+} {
+  const row = db.prepare('SELECT id, status FROM sync_jobs WHERE id = ?').get(jobId) as
+    | { id: number; status: string }
+    | undefined;
+  if (!row) return { found: false, cancelled: false };
+  if (row.status !== 'pending' && row.status !== 'running') {
+    return { found: true, cancelled: false, status: row.status };
+  }
+
+  db.prepare(
+    "UPDATE sync_jobs SET status = 'cancelled', next_retry_at = NULL, last_error = 'Cancelled by user', updated_at = datetime('now') WHERE id = ? AND status IN ('pending', 'running')"
+  ).run(jobId);
+
+  runningJobControllers.get(jobId)?.abort();
+  return { found: true, cancelled: true };
+}
 
 export function enqueueJob(
   jobType: 'artwork' | 'novel' | 'baseline' | 'artist' | 'migrate',
@@ -51,7 +75,7 @@ export function enqueueJob(
   return Number(res.lastInsertRowid);
 }
 
-export async function runAccountBaseline(accountId: number): Promise<void> {
+export async function runAccountBaseline(accountId: number, signal?: AbortSignal): Promise<void> {
   const account = db.prepare('SELECT * FROM pixiv_accounts WHERE id = ?').get(accountId) as any;
   if (!account) throw new Error(`Account #${accountId} not found`);
 
@@ -92,6 +116,7 @@ export async function runAccountBaseline(accountId: number): Promise<void> {
 
     let newItems = 0;
     for (const [id, visibility] of orderedIllusts) {
+      throwIfAborted(signal);
       insertSnapItem.run(snapshotId, id);
       const exists = db
         .prepare('SELECT artwork_id, bookmark_seq FROM artworks WHERE artwork_id = ?')
@@ -189,6 +214,7 @@ export async function runAccountBaseline(accountId: number): Promise<void> {
 
     let checkedMissing = 0;
     for (const row of prevBookmarked) {
+      throwIfAborted(signal);
       const isNovel = row.artwork_id.startsWith('novel_');
       const rawId = isNovel ? row.artwork_id.replace('novel_', '') : row.artwork_id;
       const stillPresent = isNovel
@@ -248,8 +274,10 @@ export async function runAccountBaseline(accountId: number): Promise<void> {
 
 export async function syncArtist(
   target: string,
-  accountId?: number | null
+  accountId?: number | null,
+  signal?: AbortSignal
 ): Promise<void> {
+  throwIfAborted(signal);
   const [artistId, mode] = target.split(':');
   const forceAllWorks = mode === 'all';
   const { client, accountId: accId, storageId } = getClientForAccount(accountId);
@@ -281,41 +309,68 @@ export async function syncArtist(
   }
 }
 
-export async function processQueue(): Promise<void> {
-  if (workerRunning) return;
-  workerRunning = true;
+function getJobConcurrency(): number {
+  const raw = Number(getSetting('job_concurrency', '2'));
+  if (!Number.isFinite(raw)) return 2;
+  return Math.max(1, Math.min(10, Math.floor(raw)));
+}
 
+function claimNextPendingJob(): any | undefined {
+  const job = db
+    .prepare(`
+      SELECT * FROM sync_jobs
+      WHERE status = 'pending'
+        AND (next_retry_at IS NULL OR next_retry_at <= datetime('now'))
+      ORDER BY id ASC
+      LIMIT 1
+    `)
+    .get() as any;
+
+  if (!job) return undefined;
+
+  const upd = db
+    .prepare(
+      "UPDATE sync_jobs SET status = 'running', updated_at = datetime('now') WHERE id = ? AND status = 'pending'"
+    )
+    .run(job.id);
+  return upd.changes > 0 ? job : undefined;
+}
+
+async function runWorkerLoop(): Promise<void> {
+  activeWorkerCount++;
   try {
-    while (true) {
-      const job = db
-        .prepare(`
-          SELECT * FROM sync_jobs
-          WHERE status = 'pending'
-            AND (next_retry_at IS NULL OR next_retry_at <= datetime('now'))
-          ORDER BY id ASC
-          LIMIT 1
-        `)
-        .get() as any;
-
+    while (activeWorkerCount <= getJobConcurrency()) {
+      const job = claimNextPendingJob();
       if (!job) break;
 
-      db.prepare("UPDATE sync_jobs SET status = 'running', updated_at = datetime('now') WHERE id = ?").run(
-        job.id
-      );
+      const controller = new AbortController();
+      runningJobControllers.set(job.id, controller);
 
       try {
         const extra = JSON.parse(job.extra_json || '{}') as { visibility?: 'public' | 'private' };
         if (job.job_type === 'artwork') {
-          await archiveIllust(job.target_id, job.account_id, job.storage_id, extra.visibility || 'public');
+          await archiveIllust(
+            job.target_id,
+            job.account_id,
+            job.storage_id,
+            extra.visibility || 'public',
+            controller.signal
+          );
         } else if (job.job_type === 'novel') {
-          await archiveNovel(job.target_id, job.account_id, job.storage_id, extra.visibility || 'public');
+          await archiveNovel(
+            job.target_id,
+            job.account_id,
+            job.storage_id,
+            extra.visibility || 'public',
+            controller.signal
+          );
         } else if (job.job_type === 'baseline') {
-          await runAccountBaseline(Number(job.target_id));
+          await runAccountBaseline(Number(job.target_id), controller.signal);
         } else if (job.job_type === 'artist') {
-          await syncArtist(job.target_id, job.account_id);
+          await syncArtist(job.target_id, job.account_id, controller.signal);
         } else if (job.job_type === 'migrate') {
           const [fromId, toId, delFlag] = String(job.target_id).split(':').map(Number);
-          const res = await migrateStorageFiles(fromId, toId, delFlag === 1);
+          const res = await migrateStorageFiles(fromId, toId, delFlag === 1, controller.signal);
           if (res.failed > 0) {
             // Partial failure must be visible: job retries (resumable) and ultimately alerts.
             throw new Error(
@@ -324,10 +379,26 @@ export async function processQueue(): Promise<void> {
           }
         }
 
-        db.prepare(
-          "UPDATE sync_jobs SET status = 'completed', last_error = NULL, updated_at = datetime('now') WHERE id = ?"
-        ).run(job.id);
+        if (!controller.signal.aborted) {
+          db.prepare(
+            "UPDATE sync_jobs SET status = 'completed', last_error = NULL, updated_at = datetime('now') WHERE id = ? AND status = 'running'"
+          ).run(job.id);
+        }
       } catch (err) {
+        const cur = db
+          .prepare('SELECT status FROM sync_jobs WHERE id = ?')
+          .get(job.id) as { status?: string } | undefined;
+        if (
+          err instanceof JobCancelledError ||
+          controller.signal.aborted ||
+          cur?.status === 'cancelled'
+        ) {
+          db.prepare(
+            "UPDATE sync_jobs SET status = 'cancelled', next_retry_at = NULL, last_error = 'Cancelled by user', updated_at = datetime('now') WHERE id = ? AND status != 'cancelled'"
+          ).run(job.id);
+          continue;
+        }
+
         const errMsg = (err as Error).message || String(err);
         const nextRetryCount = job.retry_count + 1;
         const maxRetries = job.max_retries ?? Number(getSetting('max_retries', '3'));
@@ -341,7 +412,7 @@ export async function processQueue(): Promise<void> {
                 last_error = ?,
                 next_retry_at = datetime('now', '+' || ? || ' seconds'),
                 updated_at = datetime('now')
-            WHERE id = ?
+            WHERE id = ? AND status = 'running'
           `).run(nextRetryCount, errMsg, delaySec, job.id);
         } else {
           const hookRes = await sendFailureWebhook({
@@ -358,14 +429,28 @@ export async function processQueue(): Promise<void> {
                 last_error = ?,
                 webhook_sent = ?,
                 updated_at = datetime('now')
-            WHERE id = ?
+            WHERE id = ? AND status = 'running'
           `).run(errMsg, hookRes.ok ? 1 : 0, job.id);
         }
+      } finally {
+        runningJobControllers.delete(job.id);
       }
     }
   } finally {
-    workerRunning = false;
+    activeWorkerCount--;
   }
+}
+
+export async function processQueue(): Promise<void> {
+  const concurrency = getJobConcurrency();
+  const toStart = Math.max(0, concurrency - activeWorkerCount);
+  if (toStart === 0) return;
+
+  const workers: Promise<void>[] = [];
+  for (let i = 0; i < toStart; i++) {
+    workers.push(runWorkerLoop());
+  }
+  await Promise.all(workers);
 }
 
 export function startSchedulers(): void {

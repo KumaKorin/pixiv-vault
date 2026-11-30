@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { config } from '../config/env.js';
 import { db, getSetting, setSetting } from '../db/index.js';
-import { enqueueJob, processQueue } from '../jobs/scheduler.js';
+import { cancelJob, enqueueJob, processQueue } from '../jobs/scheduler.js';
 import { sendFailureWebhook } from '../jobs/webhook.js';
 import {
   exchangePixivOAuthCode,
@@ -564,24 +564,66 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
     {
       schema: {
         tags: ['Artists'],
-        summary: 'List artists and their archived artwork counts',
+        summary: 'List artists and their archived artwork counts (supports pagination and followed filter)',
+        querystring: {
+          type: 'object',
+          properties: {
+            followed: { type: 'string', enum: ['0', '1'] },
+            q: { type: 'string' },
+            page: { type: 'integer' },
+            limit: { type: 'integer' },
+          },
+        },
       },
     },
     async (req) => {
-      const { followed } = req.query as { followed?: string };
-      const where = followed === '1' ? 'WHERE ar.is_followed = 1' : '';
-      return db
-        .prepare(
-          `
-          SELECT ar.*, COUNT(a.artwork_id) as artwork_count
-          FROM artists ar
-          LEFT JOIN artworks a ON ar.artist_id = a.artist_id
-          ${where}
-          GROUP BY ar.artist_id
-          ORDER BY ar.is_followed DESC, artwork_count DESC, ar.updated_at DESC
-        `
-        )
-        .all();
+      const { followed, q, page, limit } = req.query as {
+        followed?: string;
+        q?: string;
+        page?: string | number;
+        limit?: string | number;
+      };
+
+      const where: string[] = [];
+      const params: any[] = [];
+      if (followed === '1') {
+        where.push('ar.is_followed = 1');
+      } else if (followed === '0') {
+        where.push('ar.is_followed = 0');
+      }
+      if (q && q.trim()) {
+        where.push('(ar.name LIKE ? OR ar.artist_id LIKE ? OR ar.account LIKE ?)');
+        const like = `%${q.trim()}%`;
+        params.push(like, like, like);
+      }
+      const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+
+      const baseQuery = `
+        SELECT ar.*, COUNT(a.artwork_id) as artwork_count
+        FROM artists ar
+        LEFT JOIN artworks a ON ar.artist_id = a.artist_id
+        ${whereSql}
+        GROUP BY ar.artist_id
+        ORDER BY ar.is_followed DESC, artwork_count DESC, ar.updated_at DESC
+      `;
+
+      // Preserve raw-array response when called without pagination params.
+      if (page === undefined && limit === undefined) {
+        return db.prepare(baseQuery).all(...params);
+      }
+
+      const pageNum = Math.max(1, Number(page || 1));
+      const limitNum = Math.min(100, Math.max(1, Number(limit || 18)));
+      const offset = (pageNum - 1) * limitNum;
+
+      const countRow = db
+        .prepare(`SELECT COUNT(*) as total FROM artists ar ${whereSql}`)
+        .get(...params) as { total: number };
+      const items = db
+        .prepare(`${baseQuery} LIMIT ? OFFSET ?`)
+        .all(...params, limitNum, offset);
+
+      return { items, total: countRow.total, page: pageNum, limit: limitNum };
     }
   );
 
@@ -1317,7 +1359,10 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
         querystring: {
           type: 'object',
           properties: {
-            status: { type: 'string', enum: ['pending', 'running', 'completed', 'failed'] },
+            status: {
+              type: 'string',
+              enum: ['pending', 'running', 'completed', 'failed', 'cancelled'],
+            },
             page: { type: 'integer', default: 1 },
             limit: { type: 'integer', default: 20 },
           },
@@ -1375,6 +1420,24 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
         return reply.code(404).send({ error: 'Job not found' });
       }
       void processQueue();
+      return { ok: true };
+    }
+  );
+
+  app.post(
+    '/api/jobs/:id/cancel',
+    {
+      schema: { tags: ['Jobs'], summary: 'Cancel a pending or currently running sync job' },
+    },
+    async (req, reply) => {
+      const { id } = req.params as { id: string };
+      const res = cancelJob(Number(id));
+      if (!res.found) {
+        return reply.code(404).send({ error: 'Job not found' });
+      }
+      if (!res.cancelled) {
+        return reply.code(409).send({ error: `任务当前状态为 ${res.status}，无法取消` });
+      }
       return { ok: true };
     }
   );

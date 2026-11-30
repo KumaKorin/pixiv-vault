@@ -93,6 +93,19 @@ function getExtFromUrl(url: string, fallback = 'jpg'): string {
   return match ? match[1].toLowerCase() : fallback;
 }
 
+export class JobCancelledError extends Error {
+  constructor(message = 'Cancelled by user') {
+    super(message);
+    this.name = 'JobCancelledError';
+  }
+}
+
+export function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new JobCancelledError();
+  }
+}
+
 export function markArtworkDeleted(artworkId: string): void {
   db.prepare(`
     UPDATE artworks
@@ -107,8 +120,10 @@ export async function archiveIllust(
   artworkId: string,
   accountId?: number | null,
   overrideStorageId?: number | null,
-  bookmarkVisibility: 'public' | 'private' = 'public'
+  bookmarkVisibility: 'public' | 'private' = 'public',
+  signal?: AbortSignal
 ): Promise<void> {
+  throwIfAborted(signal);
   const { client, accountId: resolvedAccId, storageId: accStorageId } =
     getClientForAccount(accountId);
   const storageId = overrideStorageId || accStorageId;
@@ -214,6 +229,10 @@ export async function archiveIllust(
     }
     // Illust or Manga: /:artistId/:artworkId/:artworkId_p1.ext ...
     for (let i = 0; i < illust.image_urls.length; i++) {
+      if (signal?.aborted) {
+        await deleteStoredFiles(storageId, uploadedPaths);
+        throw new JobCancelledError();
+      }
       const url = illust.image_urls[i];
       const pageIndex = i + 1;
       const { data: imgBuf, mimeType } = await client.downloadBinary(url);
@@ -248,6 +267,7 @@ export async function archiveIllust(
   }
 
   try {
+    throwIfAborted(signal);
     const nextSeq =
       ((
         db.prepare('SELECT COALESCE(MAX(bookmark_seq), 0) as m FROM artworks').get() as {
@@ -312,8 +332,10 @@ export async function archiveNovel(
   novelId: string,
   accountId?: number | null,
   overrideStorageId?: number | null,
-  bookmarkVisibility: 'public' | 'private' = 'public'
+  bookmarkVisibility: 'public' | 'private' = 'public',
+  signal?: AbortSignal
 ): Promise<void> {
+  throwIfAborted(signal);
   const { client, accountId: resolvedAccId, storageId: accStorageId } =
     getClientForAccount(accountId);
   const storageId = overrideStorageId || accStorageId;
@@ -365,6 +387,7 @@ export async function archiveNovel(
   }
 
   try {
+    throwIfAborted(signal);
     const nextSeq =
       ((
         db.prepare('SELECT COALESCE(MAX(bookmark_seq), 0) as m FROM artworks').get() as {
@@ -502,7 +525,8 @@ async function verifyExistingTargetCopy(
 export async function migrateStorageFiles(
   fromStorageId: number,
   toStorageId: number,
-  deleteSource = false
+  deleteSource = false,
+  signal?: AbortSignal
 ): Promise<{ migrated: number; skipped: number; failed: number; errors: string[] }> {
   if (fromStorageId === toStorageId) {
     throw new Error('Source and target storage must be different');
@@ -531,6 +555,7 @@ export async function migrateStorageFiles(
   `);
 
   for (const f of files) {
+    throwIfAborted(signal);
     // One bad file must not abort the whole migration; collect and continue.
     try {
       const existingTarget = db
