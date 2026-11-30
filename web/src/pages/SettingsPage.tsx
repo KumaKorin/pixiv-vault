@@ -112,6 +112,8 @@ export function SettingsPage() {
   const [addAccountOpen, setAddAccountOpen] = useState(false);
   const [addAccountMode, setAddAccountMode] = useState<'oauth' | 'manual'>('oauth');
   const [addStorageOpen, setAddStorageOpen] = useState(false);
+  // When non-null the storage modal edits this backend instead of creating one.
+  const [editingStorageId, setEditingStorageId] = useState<number | null>(null);
   const [migrateOpen, setMigrateOpen] = useState(false);
   const [addArtistOpen, setAddArtistOpen] = useState(false);
 
@@ -247,6 +249,56 @@ export function SettingsPage() {
     }
   };
 
+  /** Fill the storage form from an existing backend so it can be edited in place. */
+  const openEditStorage = (s: StorageBackend) => {
+    const cfg = (s.config || {}) as Record<string, any>;
+    setEditingStorageId(s.id);
+    setStName(s.name);
+    setStType(s.type as any);
+    setStEncrypt(!!s.encryption_enabled);
+    setStPriority(s.priority ?? 0);
+
+    if (s.type === 'local') {
+      setStLocalPath(cfg.basePath || './data/local-storage');
+    } else if (s.type === 'webdav') {
+      setStDavUrl(cfg.url || '');
+      setStDavUser(cfg.username || '');
+      setStDavPass(cfg.password || '');
+      setStDavBase(cfg.basePath || '/');
+    } else if (s.type === 's3') {
+      setStS3Endpoint(cfg.endpoint || '');
+      setStS3Region(cfg.region || 'auto');
+      setStS3Bucket(cfg.bucket || '');
+      setStS3KeyId(cfg.accessKeyId || '');
+      setStS3Secret(cfg.secretAccessKey || '');
+      setStS3Prefix(cfg.prefix || '');
+      setStS3PathStyle(cfg.forcePathStyle !== false);
+    } else {
+      setStCrBaseUrl(cfg.baseUrl || '');
+      setStCrClientId(cfg.clientId || '');
+      setStCrClientSecret(cfg.clientSecret || '');
+      setStCrRedirectUri(
+        cfg.redirectUri || `${window.location.origin}/oauth/cloudreve/callback`
+      );
+      setStCrScope(cfg.scope || 'openid Files.Write offline_access email profile');
+      setStCrRootPath(cfg.rootPath || '/pixiv-vault');
+      setStCrAccessToken(cfg.accessToken || '');
+      setStCrRefreshToken(cfg.refreshToken || '');
+      setStCrCallbackUrl('');
+    }
+    setAddStorageOpen(true);
+  };
+
+  /** Close the storage modal and drop any edit state so the next open is a clean create. */
+  const closeStorageModal = () => {
+    setAddStorageOpen(false);
+    setEditingStorageId(null);
+    setStName('');
+    setStCrCallbackUrl('');
+    setStCrAccessToken('');
+    setStCrRefreshToken('');
+  };
+
   const handleCreateStorage = async () => {
     if (!stName.trim()) {
       flash('请输入存储名称');
@@ -303,6 +355,19 @@ export function SettingsPage() {
         };
       }
 
+      if (editingStorageId !== null) {
+        await api.updateStorage(editingStorageId, {
+          name: stName.trim(),
+          config: cfg,
+          priority: stPriority,
+          encryption_enabled: stEncrypt,
+        });
+        closeStorageModal();
+        flash('存储后端已更新');
+        loadAll();
+        return;
+      }
+
       await api.createStorage({
         name: stName.trim(),
         type: stType,
@@ -324,7 +389,11 @@ export function SettingsPage() {
 
   const handleHeaderAdd = () => {
     if (tab === 'accounts') setAddAccountOpen(true);
-    else if (tab === 'storages') setAddStorageOpen(true);
+    else if (tab === 'storages') {
+      setEditingStorageId(null);
+      setStName('');
+      setAddStorageOpen(true);
+    }
     else if (tab === 'artists') setAddArtistOpen(true);
   };
 
@@ -524,6 +593,12 @@ export function SettingsPage() {
                     }`}
                   >
                     {s.encryption_enabled ? '加密：开' : '加密：关'}
+                  </button>
+                  <button
+                    onClick={() => openEditStorage(s)}
+                    className="rounded-lg bg-[#121212] px-3 py-1.5 text-xs text-neutral-200 hover:bg-[#2c2c2c]"
+                  >
+                    编辑
                   </button>
                   <button
                     onClick={async () => {
@@ -1252,18 +1327,20 @@ export function SettingsPage() {
         </div>
       )}
 
-      {/* MODAL 2: ADD STORAGE */}
+      {/* MODAL 2: ADD / EDIT STORAGE */}
       {addStorageOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
             className="fixed inset-0 bg-black/75 backdrop-blur-xs"
-            onClick={() => setAddStorageOpen(false)}
+            onClick={closeStorageModal}
           />
           <div className="relative z-10 max-h-[90vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-white">添加存储后端</h2>
+              <h2 className="text-base font-bold text-white">
+                {editingStorageId !== null ? '编辑存储后端' : '添加存储后端'}
+              </h2>
               <button
-                onClick={() => setAddStorageOpen(false)}
+                onClick={closeStorageModal}
                 className="rounded-lg p-1 text-neutral-400 hover:bg-[#2c2c2c] hover:text-white"
               >
                 <X className="h-5 w-5" />
@@ -1489,7 +1566,11 @@ export function SettingsPage() {
                       }
                     }
                   }}
-                  placeholder="授权完成后，直接粘贴跳转后的回调链接（自动解析 code）"
+                  placeholder={
+                    editingStorageId !== null
+                      ? '重新授权：粘贴跳转后的回调链接（会覆盖旧 Token）'
+                      : '授权完成后，直接粘贴跳转后的回调链接（自动解析 code）'
+                  }
                   className="w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-xs text-white"
                 />
 
@@ -1505,7 +1586,7 @@ export function SettingsPage() {
               onClick={handleCreateStorage}
               className="w-full rounded-xl bg-[#e06e87] py-2 text-sm font-medium text-white hover:bg-[#ea859b]"
             >
-              创建存储后端
+              {editingStorageId !== null ? '保存修改' : '创建存储后端'}
             </button>
           </div>
         </div>
