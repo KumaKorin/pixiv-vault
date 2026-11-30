@@ -277,7 +277,11 @@ export function SettingsPage() {
     } else {
       setStCrBaseUrl(cfg.baseUrl || '');
       setStCrClientId(cfg.clientId || '');
-      setStCrClientSecret(cfg.clientSecret || '');
+      // The backend returns a mask here; treat it as "leave unchanged" rather
+      // than sending the mask back (an empty value is what PATCH preserves).
+      setStCrClientSecret(
+        cfg.clientSecret && cfg.clientSecret !== '••••••••' ? cfg.clientSecret : ''
+      );
       setStCrRedirectUri(
         cfg.redirectUri || `${window.location.origin}/oauth/cloudreve/callback`
       );
@@ -1592,6 +1596,12 @@ export function SettingsPage() {
                   }
                   className="w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-xs text-white"
                 />
+
+                {editingStorageId !== null && !stCrClientSecret && (
+                  <div className="rounded-lg bg-amber-950/60 px-3 py-1.5 text-xs text-amber-300">
+                    重新授权需要 Client Secret：请在上面的输入框里填一次（不会回显，留空表示沿用已保存的值）
+                  </div>
+                )}
 
                 {stCrAccessToken && (
                   <div className="rounded-lg bg-emerald-950/60 px-3 py-1.5 text-xs text-emerald-300">
