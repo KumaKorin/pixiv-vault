@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -157,7 +157,7 @@ export function GalleryPage() {
 
       {saveMsg && (
         <div
-          className={`flex items-center justify-between rounded-xl border px-4 py-2.5 text-sm ${
+          className={`pv-toast-enter flex items-center justify-between rounded-xl border px-4 py-2.5 text-sm ${
             saveMsg.ok
               ? 'border-emerald-700/60 bg-emerald-950/50 text-emerald-300'
               : 'border-rose-700/60 bg-rose-950/50 text-rose-300'
@@ -350,29 +350,47 @@ export function GalleryPage() {
 
       {/* Gallery Grid */}
       {loading ? (
-        <div className="py-20 text-center text-neutral-400">加载作品中...</div>
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+          {Array.from({ length: 10 }).map((_, idx) => (
+            <div
+              key={idx}
+              style={{ '--stagger': idx } as CSSProperties}
+              className="pv-card-enter flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#212121]"
+            >
+              <div className="pv-skeleton aspect-[3/4] w-full" />
+              <div className="space-y-2.5 p-3">
+                <div className="pv-skeleton h-4 w-4/5 rounded" />
+                <div className="pv-skeleton h-3 w-1/2 rounded" />
+              </div>
+            </div>
+          ))}
+        </div>
       ) : items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-white/15 bg-[#212121]/40 py-20 text-center text-neutral-400">
+        <div className="pv-page-enter rounded-2xl border border-dashed border-white/15 bg-[#212121]/40 py-20 text-center text-neutral-400">
           暂无已归档作品。你可以先去「设置与同步」添加 Pixiv 账号，或在上方输入作品链接/ID 手动保存。
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-          {items.map((item) => (
+          {items.map((item, idx) => (
             <div
               key={item.artwork_id}
-              className="group flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#212121] transition hover:border-[#e06e87]/70 hover:shadow-lg hover:shadow-[#e06e87]/10"
+              style={{ '--stagger': Math.min(idx, 12) } as CSSProperties}
+              className="pv-card-enter group flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#212121] transition duration-300 hover:-translate-y-1 hover:border-[#e06e87]/70 hover:shadow-xl hover:shadow-[#e06e87]/15"
             >
               <Link
                 to={`/artwork/${item.artwork_id}`}
                 className="relative aspect-[3/4] w-full overflow-hidden bg-[#181818]"
               >
                 {item.thumb_path ? (
-                  <img
-                    src={`/api/${item.thumb_path}`}
-                    alt={item.title}
-                    loading="lazy"
-                    className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                  />
+                  <>
+                    <img
+                      src={`/api/${item.thumb_path}`}
+                      alt={item.title}
+                      loading="lazy"
+                      className="h-full w-full object-cover transition duration-500 ease-out group-hover:scale-105"
+                    />
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent opacity-0 transition duration-300 group-hover:opacity-100" />
+                  </>
                 ) : (
                   <div className="flex h-full w-full items-center justify-center text-slate-600">
                     {item.type === 'novel' ? (

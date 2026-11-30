@@ -456,7 +456,7 @@ export function SettingsPage() {
 
       {notice && (
         <div
-          className={`rounded-xl border px-4 py-2.5 text-sm ${
+          className={`pv-toast-enter rounded-xl border px-4 py-2.5 text-sm ${
             notice.type === 'err'
               ? 'border-rose-700/60 bg-rose-950/60 text-rose-200'
               : 'border-emerald-700/60 bg-emerald-950/60 text-emerald-200'
@@ -468,7 +468,7 @@ export function SettingsPage() {
 
       {/* TAB 1: ACCOUNTS */}
       {tab === 'accounts' && (
-        <div className="space-y-4">
+        <div key="tab-accounts" className="pv-page-enter space-y-4">
           {accounts.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-white/15 bg-[#212121]/40 py-16 text-center text-sm text-neutral-400">
               暂未添加 Pixiv 账号，点击右上角「添加账号」开始授权。
@@ -479,7 +479,7 @@ export function SettingsPage() {
                 <div
                   key={acc.id}
                   onClick={() => setSelectedAccount(acc)}
-                  className="cursor-pointer rounded-2xl border border-white/10 bg-[#212121] p-5 transition hover:border-[#e06e87]/60"
+                  className="cursor-pointer rounded-2xl border border-white/10 bg-[#212121] p-5 transition duration-200 hover:-translate-y-0.5 hover:border-[#e06e87]/60 hover:shadow-lg hover:shadow-[#e06e87]/10"
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
@@ -575,12 +575,12 @@ export function SettingsPage() {
 
       {/* TAB 2: STORAGES */}
       {tab === 'storages' && (
-        <div className="space-y-3">
+        <div key="tab-storages" className="pv-page-enter space-y-3">
           {storages.map((s) => (
             <div
               key={s.id}
               onClick={() => openStorageDetail(s)}
-              className="cursor-pointer rounded-2xl border border-white/10 bg-[#212121] p-5 transition hover:border-[#e06e87]/60"
+              className="cursor-pointer rounded-2xl border border-white/10 bg-[#212121] p-5 transition duration-200 hover:-translate-y-0.5 hover:border-[#e06e87]/60 hover:shadow-lg hover:shadow-[#e06e87]/10"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -651,16 +651,19 @@ export function SettingsPage() {
       {/* TAB 3: ARTISTS */}
       {tab === 'artists' &&
         (artists.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-white/15 bg-[#212121]/40 py-16 text-center text-sm text-neutral-400">
+          <div
+            key="tab-artists-empty"
+            className="pv-page-enter rounded-2xl border border-dashed border-white/15 bg-[#212121]/40 py-16 text-center text-sm text-neutral-400"
+          >
             暂未关注任何画师，点击右上角「关注画师」开始添加。
           </div>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div key="tab-artists" className="pv-page-enter grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {artists.map((ar) => (
               <div
                 key={ar.artist_id}
                 onClick={() => setSelectedArtist(ar)}
-                className="flex cursor-pointer items-center justify-between rounded-2xl border border-white/10 bg-[#212121] p-4 transition hover:border-[#e06e87]/60"
+                className="flex cursor-pointer items-center justify-between rounded-2xl border border-white/10 bg-[#212121] p-4 transition duration-200 hover:-translate-y-0.5 hover:border-[#e06e87]/60 hover:shadow-lg hover:shadow-[#e06e87]/10"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   {ar.avatar_local_path ? (
@@ -712,7 +715,7 @@ export function SettingsPage() {
 
       {/* TAB 4: JOBS & WEBHOOK */}
       {tab === 'jobs' && (
-        <div className="grid gap-6 lg:grid-cols-[420px_1fr]">
+        <div key="tab-jobs" className="pv-page-enter grid gap-6 lg:grid-cols-[420px_1fr]">
           <div className="space-y-3 rounded-2xl border border-white/10 bg-[#212121] p-5">
             <h2 className="font-semibold text-white">重试策略与自定义 Webhook</h2>
             <div className="grid grid-cols-2 gap-3">
@@ -1021,7 +1024,7 @@ export function SettingsPage() {
 
       {/* TAB 5: SECURITY & PROXY */}
       {tab === 'security' && (
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div key="tab-security" className="pv-page-enter grid gap-6 lg:grid-cols-2">
           {/* Card 1: Web Access Key & API Bearer Key */}
           <div className="space-y-4 rounded-2xl border border-white/10 bg-[#212121] p-6">
             <div>
@@ -1199,10 +1202,10 @@ export function SettingsPage() {
       {addAccountOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
-            className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+            className="pv-modal-backdrop fixed inset-0 bg-black/75 backdrop-blur-xs"
             onClick={() => setAddAccountOpen(false)}
           />
-          <div className="relative z-10 w-full max-w-lg space-y-4 rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
+          <div className="pv-modal-panel relative z-10 w-full max-w-lg space-y-4 rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-white">添加 Pixiv 账号</h2>
               <button
@@ -1402,10 +1405,10 @@ export function SettingsPage() {
       {addStorageOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
-            className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+            className="pv-modal-backdrop fixed inset-0 bg-black/75 backdrop-blur-xs"
             onClick={closeStorageModal}
           />
-          <div className="relative z-10 max-h-[90vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
+          <div className="pv-modal-panel relative z-10 max-h-[90vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-white">
                 {editingStorageId !== null ? '编辑存储后端' : '添加存储后端'}
@@ -1676,10 +1679,10 @@ export function SettingsPage() {
       {addArtistOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
-            className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+            className="pv-modal-backdrop fixed inset-0 bg-black/75 backdrop-blur-xs"
             onClick={() => setAddArtistOpen(false)}
           />
-          <div className="relative z-10 w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
+          <div className="pv-modal-panel relative z-10 w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-white">添加关注画师</h2>
               <button
@@ -1731,10 +1734,10 @@ export function SettingsPage() {
       {migrateOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
-            className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+            className="pv-modal-backdrop fixed inset-0 bg-black/75 backdrop-blur-xs"
             onClick={() => setMigrateOpen(false)}
           />
-          <div className="relative z-10 w-full max-w-lg space-y-4 rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
+          <div className="pv-modal-panel relative z-10 w-full max-w-lg space-y-4 rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-base font-bold text-white">
                 <ArrowRightLeft className="h-4 w-4 text-[#e06e87]" />
@@ -1811,10 +1814,10 @@ export function SettingsPage() {
       {selectedAccount && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
-            className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+            className="pv-modal-backdrop fixed inset-0 bg-black/75 backdrop-blur-xs"
             onClick={() => setSelectedAccount(null)}
           />
-          <div className="relative z-10 w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
+          <div className="pv-modal-panel relative z-10 w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-white">账户详细信息</h2>
               <button
@@ -1882,10 +1885,10 @@ export function SettingsPage() {
       {selectedStorage && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
-            className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+            className="pv-modal-backdrop fixed inset-0 bg-black/75 backdrop-blur-xs"
             onClick={() => setSelectedStorage(null)}
           />
-          <div className="relative z-10 w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
+          <div className="pv-modal-panel relative z-10 w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-white">{selectedStorage.name} · 存储统计</h2>
               <button
@@ -2047,10 +2050,10 @@ export function SettingsPage() {
       {selectedArtist && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
-            className="fixed inset-0 bg-black/75 backdrop-blur-xs"
+            className="pv-modal-backdrop fixed inset-0 bg-black/75 backdrop-blur-xs"
             onClick={() => setSelectedArtist(null)}
           />
-          <div className="relative z-10 w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
+          <div className="pv-modal-panel relative z-10 w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-white">画师信息</h2>
               <button

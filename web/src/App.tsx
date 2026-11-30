@@ -57,9 +57,9 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
         <Link
           to="/"
           onClick={onClose}
-          className="flex items-center gap-3 px-2 py-1 text-lg font-bold tracking-tight text-white"
+          className="group flex items-center gap-3 px-2 py-1 text-lg font-bold tracking-tight text-white"
         >
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#e06e87]/15 text-[#e06e87] ring-1 ring-[#e06e87]/30">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#e06e87]/15 text-[#e06e87] ring-1 ring-[#e06e87]/30 transition duration-200 group-hover:scale-105 group-hover:bg-[#e06e87]/25">
             <BookMarked className="h-5 w-5" />
           </span>
           <div>
@@ -153,11 +153,14 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
       {/* Mobile Drawer */}
       {open && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-xs" onClick={onClose} />
-          <aside className="relative z-10 h-full w-64 border-r border-white/10 bg-[#1a1a1a]">
+          <div
+            className="pv-modal-backdrop fixed inset-0 bg-black/70 backdrop-blur-xs"
+            onClick={onClose}
+          />
+          <aside className="pv-drawer-enter relative z-10 h-full w-64 border-r border-white/10 bg-[#1a1a1a]">
             <button
               onClick={onClose}
-              className="absolute top-4 right-4 rounded-lg p-1 text-neutral-400 hover:bg-[#2a2a2a] hover:text-white"
+              className="absolute top-4 right-4 rounded-lg p-1 text-neutral-400 hover:bg-[#2a2a2a] hover:text-white active:scale-95"
             >
               <X className="h-5 w-5" />
             </button>
@@ -196,6 +199,7 @@ function CloudreveCallbackPage() {
 
 function LayoutShell() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { pathname } = useLocation();
 
   return (
     <div className="flex min-h-screen bg-[#121212] text-white">
@@ -206,7 +210,7 @@ function LayoutShell() {
         <header className="sticky top-0 z-30 flex items-center justify-between border-b border-white/10 bg-[#121212]/90 px-4 py-3 backdrop-blur-md lg:hidden">
           <button
             onClick={() => setSidebarOpen(true)}
-            className="rounded-xl border border-white/10 bg-[#212121] p-2 text-white"
+            className="rounded-xl border border-white/10 bg-[#212121] p-2 text-white active:scale-95"
           >
             <Menu className="h-5 w-5" />
           </button>
@@ -217,7 +221,7 @@ function LayoutShell() {
           <div className="w-9" />
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 lg:px-8">
+        <main key={pathname} className="pv-page-enter mx-auto w-full max-w-7xl flex-1 px-4 py-6 lg:px-8">
           <Routes>
             <Route path="/" element={<GalleryPage />} />
             <Route path="/artwork/:artworkId" element={<ArtworkDetailPage />} />

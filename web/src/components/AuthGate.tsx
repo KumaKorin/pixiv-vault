@@ -82,7 +82,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       <div className="flex min-h-screen items-center justify-center bg-[#121212] p-4">
         <form
           onSubmit={handleSetup}
-          className="w-full max-w-lg space-y-5 rounded-3xl border border-white/10 bg-[#212121] p-7 shadow-2xl"
+          className="pv-modal-panel w-full max-w-lg space-y-5 rounded-3xl border border-white/10 bg-[#212121] p-7 shadow-2xl"
         >
           <div className="flex items-center gap-3">
             <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#e06e87]/15 text-[#e06e87]">
@@ -206,7 +206,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       <div className="flex min-h-screen items-center justify-center bg-[#121212] p-4">
         <form
           onSubmit={handleLogin}
-          className="w-full max-w-sm space-y-4 rounded-3xl border border-white/10 bg-[#212121] p-7 shadow-2xl"
+          className="pv-modal-panel w-full max-w-sm space-y-4 rounded-3xl border border-white/10 bg-[#212121] p-7 shadow-2xl"
         >
           <div className="flex items-center gap-3">
             <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#e06e87]/15 text-[#e06e87]">

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -44,7 +44,21 @@ export function ArtworkDetailPage() {
   }, [artworkId]);
 
   if (loading) {
-    return <div className="py-20 text-center text-slate-400">加载作品详情中...</div>;
+    return (
+      <div className="space-y-6">
+        <div className="flex items-center justify-between">
+          <div className="pv-skeleton h-9 w-24 rounded-xl" />
+          <div className="pv-skeleton h-5 w-32 rounded" />
+        </div>
+        <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+          <div className="pv-skeleton h-[520px] rounded-2xl border border-white/10" />
+          <div className="space-y-4">
+            <div className="pv-skeleton h-56 rounded-2xl border border-white/10" />
+            <div className="pv-skeleton h-32 rounded-2xl border border-white/10" />
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (!detail) {
@@ -102,7 +116,7 @@ export function ArtworkDetailPage() {
 
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         {/* Left: Media Content */}
-        <div className="space-y-4">
+        <div className="pv-page-enter space-y-4">
           {detail.type === 'ugoira' && (
             <div className="space-y-3 rounded-2xl border border-white/10 bg-[#212121] p-4">
               <div className="flex items-center justify-between">
@@ -207,7 +221,7 @@ export function ArtworkDetailPage() {
         </div>
 
         {/* Right: Metadata & Artist Card */}
-        <div className="space-y-4">
+        <div className="pv-card-enter space-y-4" style={{ '--stagger': 2 } as CSSProperties}>
           <div className="rounded-2xl border border-white/10 bg-[#212121] p-5">
             <h1 className="text-lg font-bold text-white">{detail.title}</h1>
             <div className="mt-1 text-xs text-neutral-400">

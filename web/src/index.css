@@ -1,9 +1,130 @@
 @import "tailwindcss";
 
+@keyframes pv-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pv-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pv-modal-backdrop {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pv-modal-panel {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pv-drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes pv-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pv-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.pv-page-enter {
+  animation: pv-fade-up 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.pv-card-enter {
+  animation: pv-card-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(var(--stagger, 0) * 24ms);
+}
+
+.pv-modal-backdrop {
+  animation: pv-modal-backdrop 180ms ease-out both;
+}
+
+.pv-modal-panel {
+  animation: pv-modal-panel 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.pv-drawer-enter {
+  animation: pv-drawer-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.pv-toast-enter {
+  animation: pv-toast-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.pv-skeleton {
+  background: linear-gradient(90deg, #1b1b1b 25%, #282828 50%, #1b1b1b 75%);
+  background-size: 200% 100%;
+  animation: pv-shimmer 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pv-page-enter,
+  .pv-card-enter,
+  .pv-modal-backdrop,
+  .pv-modal-panel,
+  .pv-drawer-enter,
+  .pv-toast-enter,
+  .pv-skeleton {
+    animation: none !important;
+  }
+}
+
 @layer base {
   body {
     background-color: #121212;
     color: #ffffff;
+  }
+
+  button:not(:disabled),
+  a[href] {
+    transition-property: color, background-color, border-color, opacity, box-shadow, transform;
+    transition-duration: 160ms;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   ::-webkit-scrollbar {
