@@ -11,6 +11,7 @@ import {
   Lock,
   Plus,
   RefreshCw,
+  RotateCcw,
   Send,
   Shield,
   Trash2,
@@ -832,12 +833,30 @@ export function SettingsPage() {
                         <span className="text-emerald-400">{totalCount}</span>
                       </span>
                     </div>
-                    <button
-                      onClick={() => loadJobs(jobsPage)}
-                      className="inline-flex items-center gap-1 text-xs text-[#e06e87] hover:underline"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" /> 刷新
-                    </button>
+                    <div className="flex items-center gap-3">
+                      {failedCount > 0 && (
+                        <button
+                          onClick={async () => {
+                            try {
+                              const res = await api.retryFailedJobs();
+                              flash(`已重新排队 ${res.requeued} 个失败任务`);
+                              loadJobs(jobsPage);
+                            } catch (err) {
+                              flash(`重试失败任务出错：${(err as Error).message}`);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg bg-rose-500/15 px-2.5 py-1 text-xs font-medium text-rose-300 hover:bg-rose-500/25"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" /> 重试全部失败 ({failedCount})
+                        </button>
+                      )}
+                      <button
+                        onClick={() => loadJobs(jobsPage)}
+                        className="inline-flex items-center gap-1 text-xs text-[#e06e87] hover:underline"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" /> 刷新
+                      </button>
+                    </div>
                   </div>
 
                   {/* Running Jobs Section */}
