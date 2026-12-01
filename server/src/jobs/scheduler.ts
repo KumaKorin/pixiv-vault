@@ -1,7 +1,7 @@
 import { db, getSetting } from '../db/index.js';
 import { CloudreveV4StorageProvider } from '../storage/cloudreve.js';
 import { createStorageProvider, parseStorageConfig } from '../storage/manager.js';
-import type { StorageBackendRow } from '../storage/types.js';
+import type { ArtworkImportSource, StorageBackendRow } from '../storage/types.js';
 import {
   JobCancelledError,
   archiveIllust,
@@ -119,6 +119,15 @@ export async function runAccountBaseline(accountId: number, signal?: AbortSignal
       )?.m ?? 0) + 1;
 
     let newItems = 0;
+    const stampBookmarkFileMeta = db.prepare(`
+      UPDATE artwork_files
+      SET meta_data = json_set(
+        CASE WHEN json_valid(meta_data) THEN meta_data ELSE '{}' END,
+        '$.source', 'bookmark',
+        '$.bookmarkVisibility', ?
+      )
+      WHERE artwork_id = ?
+    `);
     for (const [id, visibility] of orderedIllusts) {
       throwIfAborted(signal);
       insertSnapItem.run(snapshotId, id);
@@ -126,12 +135,13 @@ export async function runAccountBaseline(accountId: number, signal?: AbortSignal
         .prepare('SELECT artwork_id, bookmark_seq FROM artworks WHERE artwork_id = ?')
         .get(id) as { artwork_id: string; bookmark_seq: number | null } | undefined;
       if (!exists) {
-        enqueueJob('artwork', id, accountId, storageId, { visibility });
+        enqueueJob('artwork', id, accountId, storageId, { source: 'bookmark', visibility });
         newItems++;
       } else {
         db.prepare(
           `UPDATE artworks
            SET is_bookmarked = 1,
+               import_source = 'bookmark',
                bookmark_visibility = ?,
                unbookmarked_snapshot_id = NULL,
                unbookmarked_at = NULL,
@@ -139,6 +149,7 @@ export async function runAccountBaseline(accountId: number, signal?: AbortSignal
                bookmark_seq = COALESCE(bookmark_seq, ?)
            WHERE artwork_id = ?`
         ).run(visibility, accountId, seqBase++, id);
+        stampBookmarkFileMeta.run(visibility, id);
       }
     }
 
@@ -191,12 +202,13 @@ export async function runAccountBaseline(accountId: number, signal?: AbortSignal
           .prepare('SELECT artwork_id FROM artworks WHERE artwork_id = ?')
           .get(dbId);
         if (!exists) {
-          enqueueJob('novel', nid, accountId, storageId, { visibility });
+          enqueueJob('novel', nid, accountId, storageId, { source: 'bookmark', visibility });
           newItems++;
         } else {
           db.prepare(
             `UPDATE artworks
              SET is_bookmarked = 1,
+                 import_source = 'bookmark',
                  bookmark_visibility = ?,
                  unbookmarked_snapshot_id = NULL,
                  unbookmarked_at = NULL,
@@ -204,15 +216,16 @@ export async function runAccountBaseline(accountId: number, signal?: AbortSignal
                  bookmark_seq = COALESCE(bookmark_seq, ?)
              WHERE artwork_id = ?`
           ).run(visibility, accountId, seqBase++, dbId);
+          stampBookmarkFileMeta.run(visibility, dbId);
         }
       }
     }
 
-    // Detect works that were previously bookmarked (is_bookmarked = 1) by this account
-    // but are no longer present in current Pixiv bookmarks (unbookmarked vs deleted)
+    // Detect works that were previously bookmarked (is_bookmarked = 1, import_source = 'bookmark')
+    // by this account but are no longer present in current Pixiv bookmarks (unbookmarked vs deleted)
     const prevBookmarked = db
       .prepare(
-        "SELECT artwork_id, type FROM artworks WHERE source_account_id = ? AND is_bookmarked = 1 AND status = 'active'"
+        "SELECT artwork_id, type FROM artworks WHERE source_account_id = ? AND is_bookmarked = 1 AND import_source = 'bookmark' AND status = 'active'"
       )
       .all(accountId) as Array<{ artwork_id: string; type: string }>;
 
@@ -298,7 +311,7 @@ export async function syncArtist(
     for (const id of [...ids].reverse()) {
       const exists = db.prepare('SELECT artwork_id FROM artworks WHERE artwork_id = ?').get(id);
       if (!exists) {
-        enqueueJob('artwork', id, accId, storageId);
+        enqueueJob('artwork', id, accId, storageId, { source: 'artist' });
       }
     }
 
@@ -307,7 +320,7 @@ export async function syncArtist(
       const dbId = `novel_${nid}`;
       const exists = db.prepare('SELECT artwork_id FROM artworks WHERE artwork_id = ?').get(dbId);
       if (!exists) {
-        enqueueJob('novel', nid, accId, storageId);
+        enqueueJob('novel', nid, accId, storageId, { source: 'artist' });
       }
     }
   }
@@ -342,14 +355,20 @@ function claimNextPendingJob(): any | undefined {
 
 async function runJobWithAbort(job: any, signal: AbortSignal): Promise<void> {
   const execPromise = (async () => {
-    const extra = JSON.parse(job.extra_json || '{}') as { visibility?: 'public' | 'private' };
+    const extra = JSON.parse(job.extra_json || '{}') as {
+      visibility?: 'public' | 'private';
+      source?: ArtworkImportSource;
+    };
+    const importSource: ArtworkImportSource =
+      extra.source ?? (extra.visibility ? 'bookmark' : 'manual');
     if (job.job_type === 'artwork') {
       await archiveIllust(
         job.target_id,
         job.account_id,
         job.storage_id,
         extra.visibility || 'public',
-        signal
+        signal,
+        importSource
       );
     } else if (job.job_type === 'novel') {
       await archiveNovel(
@@ -357,7 +376,8 @@ async function runJobWithAbort(job: any, signal: AbortSignal): Promise<void> {
         job.account_id,
         job.storage_id,
         extra.visibility || 'public',
-        signal
+        signal,
+        importSource
       );
     } else if (job.job_type === 'baseline') {
       await runAccountBaseline(Number(job.target_id), signal);

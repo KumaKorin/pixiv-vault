@@ -299,8 +299,8 @@ export function ArtworkDetailPage() {
             )}
           </div>
 
-          {/* Bookmarked By Pixiv User Card */}
-          {(Boolean(detail.is_bookmarked) || detail.bookmarked_by_name) && (
+          {/* Source / Bookmark Card */}
+          {detail.is_bookmarked === 1 || detail.is_bookmarked === 2 ? (
             <div className="rounded-2xl border border-[#e06e87]/35 bg-[#212121] p-4">
               <div className="mb-2 flex items-center justify-between text-[11px] font-semibold tracking-wider uppercase">
                 <span className="text-[#e06e87]">
@@ -341,6 +341,17 @@ export function ArtworkDetailPage() {
                 </div>
               )}
             </div>
+          ) : (
+            <div className="rounded-2xl border border-white/10 bg-[#212121] p-4">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-neutral-300">
+                  {detail.import_source === 'artist' ? '画师同步入库' : '手动导入'}
+                </span>
+                <span className="rounded bg-white/10 px-2 py-0.5 text-[10px] text-neutral-400">
+                  {detail.import_source || 'manual'}
+                </span>
+              </div>
+            </div>
           )}
 
           {/* Stored Files Meta Inspector */}
@@ -349,17 +360,36 @@ export function ArtworkDetailPage() {
             <div className="space-y-2 text-xs">
               {detail.files.map((f) => (
                 <div key={f.id} className="rounded-xl bg-[#121212] p-2.5 text-neutral-300">
-                  <div className="flex items-center justify-between font-medium">
-                    <span>
+                  <div className="flex items-center justify-between gap-2 font-medium">
+                    <span className="truncate">
                       [{f.file_role}] {f.storage_name}
                     </span>
-                    <span
-                      className={
-                        f.meta_data.encrypted ? 'text-emerald-400' : 'text-neutral-400'
-                      }
-                    >
-                      {f.meta_data.encrypted ? '已加密' : '明文'}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {f.meta_data.source && (
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] ${
+                            f.meta_data.source === 'bookmark'
+                              ? 'bg-[#e06e87]/20 text-[#e06e87]'
+                              : f.meta_data.source === 'artist'
+                                ? 'bg-sky-500/20 text-sky-300'
+                                : 'bg-white/10 text-neutral-300'
+                          }`}
+                        >
+                          {f.meta_data.source === 'bookmark'
+                            ? '收藏同步'
+                            : f.meta_data.source === 'artist'
+                              ? '画师同步'
+                              : '手动导入'}
+                        </span>
+                      )}
+                      <span
+                        className={
+                          f.meta_data.encrypted ? 'text-emerald-400' : 'text-neutral-400'
+                        }
+                      >
+                        {f.meta_data.encrypted ? '已加密' : '明文'}
+                      </span>
+                    </div>
                   </div>
                   <div className="mt-1 truncate text-[11px] text-neutral-500" title={f.remote_path}>
                     {f.remote_path}

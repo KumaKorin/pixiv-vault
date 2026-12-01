@@ -21,6 +21,7 @@ export interface ArtworkSummary {
   archived_at: string;
   deleted_detected_at: string | null;
   is_bookmarked?: number;
+  import_source?: 'bookmark' | 'manual' | 'artist';
   bookmark_visibility?: 'public' | 'private';
   unbookmarked_snapshot_id?: number | null;
   unbookmarked_at?: string | null;
@@ -53,6 +54,8 @@ export interface ArtworkFile {
     cipher?: string;
     chunkSize?: number;
     mimeType?: string;
+    source?: 'bookmark' | 'manual' | 'artist';
+    bookmarkVisibility?: 'public' | 'private';
     size?: number;
     width?: number;
     height?: number;

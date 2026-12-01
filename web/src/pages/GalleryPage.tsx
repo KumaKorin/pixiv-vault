@@ -414,7 +414,7 @@ export function GalleryPage() {
                       曾经收藏
                     </span>
                   )}
-                  {item.bookmark_visibility === 'private' && (
+                  {Boolean(item.is_bookmarked) && item.bookmark_visibility === 'private' && (
                     <span className="rounded-md bg-purple-700/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                       私密
                     </span>

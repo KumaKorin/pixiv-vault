@@ -1,4 +1,5 @@
 export type StorageType = 'local' | 'webdav' | 's3' | 'cloudreve_v4';
+export type ArtworkImportSource = 'bookmark' | 'manual' | 'artist';
 
 export interface FileMetaData {
   encrypted: boolean;
@@ -9,6 +10,8 @@ export interface FileMetaData {
   sha256?: string;
   width?: number;
   height?: number;
+  source?: ArtworkImportSource;
+  bookmarkVisibility?: 'public' | 'private';
 }
 
 export interface StorageObjectStat {

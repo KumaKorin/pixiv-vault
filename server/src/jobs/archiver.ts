@@ -24,7 +24,12 @@ import {
   decryptCredential,
   sha256Hex,
 } from '../utils/crypto.js';
-import type { FileMetaData, StorageBackendRow, StorageProvider } from '../storage/types.js';
+import type {
+  ArtworkImportSource,
+  FileMetaData,
+  StorageBackendRow,
+  StorageProvider,
+} from '../storage/types.js';
 
 export function getClientForAccount(
   accountId?: number | null,
@@ -124,7 +129,8 @@ export async function archiveIllust(
   accountId?: number | null,
   overrideStorageId?: number | null,
   bookmarkVisibility: 'public' | 'private' = 'public',
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  importSource: ArtworkImportSource = 'manual'
 ): Promise<void> {
   throwIfAborted(signal);
   const { client, accountId: resolvedAccId, storageId: accStorageId } = getClientForAccount(
@@ -132,6 +138,11 @@ export async function archiveIllust(
     signal
   );
   const storageId = overrideStorageId || accStorageId;
+  const isBookmarked = importSource === 'bookmark' ? 1 : 0;
+  const sourceMeta: Partial<FileMetaData> =
+    importSource === 'bookmark'
+      ? { source: 'bookmark', bookmarkVisibility }
+      : { source: importSource };
 
   let illust;
   try {
@@ -171,7 +182,13 @@ export async function archiveIllust(
 
     // 1. Native ugoira zip -> /:artistId/:artworkId/ugoira/:artworkId_ugoira.zip
     const zipLogical = `${illust.artist.artist_id}/${artworkId}/ugoira/${artworkId}_ugoira.zip`;
-    const zipUp = await uploadWithStoragePolicy(storageId, zipLogical, zipBuf, 'application/zip');
+    const zipUp = await uploadWithStoragePolicy(
+      storageId,
+      zipLogical,
+      zipBuf,
+      'application/zip',
+      sourceMeta
+    );
     uploadedPaths.push(zipUp.remotePath);
     fileInserts.push({
       remotePath: zipUp.remotePath,
@@ -187,7 +204,8 @@ export async function archiveIllust(
       storageId,
       framesLogical,
       framesBuf,
-      'application/json'
+      'application/json',
+      sourceMeta
     );
     uploadedPaths.push(framesUp.remotePath);
     fileInserts.push({
@@ -200,7 +218,13 @@ export async function archiveIllust(
     // 3. HEVC MP4 -> /:artistId/:artworkId/:artworkId.mp4
     const hevcBuf = await convertUgoiraToHevc(zipBuf, meta.frames, artworkId, signal);
     const hevcLogical = `${illust.artist.artist_id}/${artworkId}/${artworkId}.mp4`;
-    const hevcUp = await uploadWithStoragePolicy(storageId, hevcLogical, hevcBuf, 'video/mp4');
+    const hevcUp = await uploadWithStoragePolicy(
+      storageId,
+      hevcLogical,
+      hevcBuf,
+      'video/mp4',
+      sourceMeta
+    );
     uploadedPaths.push(hevcUp.remotePath);
     fileInserts.push({
       remotePath: hevcUp.remotePath,
@@ -217,6 +241,7 @@ export async function archiveIllust(
       const ext = getExtFromUrl(illust.image_urls[0]);
       const p1Logical = `${illust.artist.artist_id}/${artworkId}/${artworkId}_p1.${ext}`;
       const p1Up = await uploadWithStoragePolicy(storageId, p1Logical, coverBuf, mimeType, {
+        ...sourceMeta,
         width: thumb.width,
         height: thumb.height,
       });
@@ -254,6 +279,7 @@ export async function archiveIllust(
       const ext = getExtFromUrl(url);
       const logicalPath = `${illust.artist.artist_id}/${artworkId}/${artworkId}_p${pageIndex}.${ext}`;
       const uploaded = await uploadWithStoragePolicy(storageId, logicalPath, imgBuf, mimeType, {
+        ...sourceMeta,
         width,
         height,
       });
@@ -284,8 +310,8 @@ export async function archiveIllust(
       INSERT INTO artworks (
         artwork_id, type, artist_id, title, caption, page_count, status,
         tags_json, is_r18, thumb_path, source_account_id, is_bookmarked, bookmark_seq,
-        bookmark_visibility, pixiv_created_at, last_checked_at
-      ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+        bookmark_visibility, import_source, pixiv_created_at, last_checked_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
       ON CONFLICT(artwork_id) DO UPDATE SET
         title = excluded.title,
         caption = excluded.caption,
@@ -298,6 +324,7 @@ export async function archiveIllust(
         is_bookmarked = CASE WHEN excluded.is_bookmarked = 1 THEN 1 ELSE artworks.is_bookmarked END,
         bookmark_seq = COALESCE(artworks.bookmark_seq, excluded.bookmark_seq),
         bookmark_visibility = CASE WHEN excluded.is_bookmarked = 1 THEN excluded.bookmark_visibility ELSE artworks.bookmark_visibility END,
+        import_source = CASE WHEN excluded.import_source = 'bookmark' THEN 'bookmark' ELSE artworks.import_source END,
         last_checked_at = datetime('now')
     `).run(
       illust.artwork_id,
@@ -310,9 +337,10 @@ export async function archiveIllust(
       illust.is_r18 ? 1 : 0,
       thumbPath,
       resolvedAccId,
-      accountId ? 1 : 0,
-      accountId ? nextSeq : null,
+      isBookmarked,
+      isBookmarked ? nextSeq : null,
       bookmarkVisibility,
+      importSource,
       illust.created_at
     );
 
@@ -338,7 +366,8 @@ export async function archiveNovel(
   accountId?: number | null,
   overrideStorageId?: number | null,
   bookmarkVisibility: 'public' | 'private' = 'public',
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  importSource: ArtworkImportSource = 'manual'
 ): Promise<void> {
   throwIfAborted(signal);
   const { client, accountId: resolvedAccId, storageId: accStorageId } = getClientForAccount(
@@ -346,6 +375,11 @@ export async function archiveNovel(
     signal
   );
   const storageId = overrideStorageId || accStorageId;
+  const isBookmarked = importSource === 'bookmark' ? 1 : 0;
+  const sourceMeta: Partial<FileMetaData> =
+    importSource === 'bookmark'
+      ? { source: 'bookmark', bookmarkVisibility }
+      : { source: importSource };
 
   let novel;
   try {
@@ -373,7 +407,8 @@ export async function archiveNovel(
     storageId,
     mdLogical,
     mdBuf,
-    'text/markdown; charset=utf-8'
+    'text/markdown; charset=utf-8',
+    sourceMeta
   );
   const uploadedPaths: string[] = [mdUp.remotePath];
 
@@ -386,7 +421,13 @@ export async function archiveNovel(
       thumbPath = thumb.thumbPath;
       const ext = getExtFromUrl(novel.cover_url);
       const coverLogical = `${novel.artist.artist_id}/${dbId}/${novelId}_cover.${ext}`;
-      coverUp = await uploadWithStoragePolicy(storageId, coverLogical, coverBuf, mimeType);
+      coverUp = await uploadWithStoragePolicy(
+        storageId,
+        coverLogical,
+        coverBuf,
+        mimeType,
+        sourceMeta
+      );
       uploadedPaths.push(coverUp.remotePath);
     } catch {
       // Non-fatal if novel cover fails
@@ -406,8 +447,8 @@ export async function archiveNovel(
       INSERT INTO artworks (
         artwork_id, type, artist_id, title, caption, page_count, status,
         tags_json, is_r18, thumb_path, source_account_id, is_bookmarked, bookmark_seq,
-        bookmark_visibility, pixiv_created_at, last_checked_at
-      ) VALUES (?, 'novel', ?, ?, ?, 1, 'active', ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+        bookmark_visibility, import_source, pixiv_created_at, last_checked_at
+      ) VALUES (?, 'novel', ?, ?, ?, 1, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
       ON CONFLICT(artwork_id) DO UPDATE SET
         title = excluded.title,
         caption = excluded.caption,
@@ -418,6 +459,7 @@ export async function archiveNovel(
         is_bookmarked = CASE WHEN excluded.is_bookmarked = 1 THEN 1 ELSE artworks.is_bookmarked END,
         bookmark_seq = COALESCE(artworks.bookmark_seq, excluded.bookmark_seq),
         bookmark_visibility = CASE WHEN excluded.is_bookmarked = 1 THEN excluded.bookmark_visibility ELSE artworks.bookmark_visibility END,
+        import_source = CASE WHEN excluded.import_source = 'bookmark' THEN 'bookmark' ELSE artworks.import_source END,
         last_checked_at = datetime('now')
     `).run(
       dbId,
@@ -428,9 +470,10 @@ export async function archiveNovel(
       novel.is_r18 ? 1 : 0,
       thumbPath,
       resolvedAccId,
-      accountId ? 1 : 0,
-      accountId ? nextSeq : null,
+      isBookmarked,
+      isBookmarked ? nextSeq : null,
       bookmarkVisibility,
+      importSource,
       novel.created_at
     );
 
@@ -618,6 +661,10 @@ export async function migrateStorageFiles(
                 sha256: verified.sha256,
                 width: srcMeta.width,
                 height: srcMeta.height,
+                ...(srcMeta.source ? { source: srcMeta.source } : {}),
+                ...(srcMeta.bookmarkVisibility
+                  ? { bookmarkVisibility: srcMeta.bookmarkVisibility }
+                  : {}),
               }
             : {
                 encrypted: false,
@@ -626,6 +673,10 @@ export async function migrateStorageFiles(
                 sha256: verified.sha256,
                 width: srcMeta.width,
                 height: srcMeta.height,
+                ...(srcMeta.source ? { source: srcMeta.source } : {}),
+                ...(srcMeta.bookmarkVisibility
+                  ? { bookmarkVisibility: srcMeta.bookmarkVisibility }
+                  : {}),
               };
           insertFile.run(
             f.artwork_id,
@@ -644,7 +695,12 @@ export async function migrateStorageFiles(
             logicalPath,
             data,
             meta.mimeType || 'application/octet-stream',
-            { width: meta.width, height: meta.height }
+            {
+              width: meta.width,
+              height: meta.height,
+              ...(meta.source ? { source: meta.source } : {}),
+              ...(meta.bookmarkVisibility ? { bookmarkVisibility: meta.bookmarkVisibility } : {}),
+            }
           );
           // Never trust a silent short write: the source may be deleted next.
           if (typeof meta.size === 'number' && uploaded.metaData.size !== meta.size) {

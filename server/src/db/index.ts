@@ -157,6 +157,50 @@ export function initDatabase(): void {
   if (!artworkCols.some((c) => c.name === 'unbookmarked_at')) {
     db.exec('ALTER TABLE artworks ADD COLUMN unbookmarked_at TEXT;');
   }
+  if (!artworkCols.some((c) => c.name === 'import_source')) {
+    db.exec("ALTER TABLE artworks ADD COLUMN import_source TEXT NOT NULL DEFAULT 'manual';");
+    // Backfill existing artworks accurately using baseline snapshot history:
+    // 1) Any artwork seen in snapshot_items or currently bookmarked came from bookmarks.
+    db.exec(`
+      UPDATE artworks
+      SET import_source = 'bookmark'
+      WHERE is_bookmarked = 1
+         OR artwork_id IN (SELECT DISTINCT artwork_id FROM snapshot_items);
+    `);
+    // 2) Artworks previously flagged as "曾经收藏" (is_bookmarked = 2) that NEVER appeared
+    //    in any snapshot_items of a completed baseline were falsely marked from artist/manual sync.
+    db.exec(`
+      UPDATE artworks
+      SET is_bookmarked = 0,
+          import_source = 'manual',
+          unbookmarked_snapshot_id = NULL,
+          unbookmarked_at = NULL
+      WHERE is_bookmarked = 2
+        AND artwork_id NOT IN (SELECT DISTINCT artwork_id FROM snapshot_items)
+        AND EXISTS (
+          SELECT 1 FROM baseline_snapshots bs
+          WHERE bs.account_id = artworks.source_account_id
+            AND bs.status = 'completed'
+        );
+    `);
+    // 3) Remaining is_bookmarked = 2 rows genuinely came from bookmarks.
+    db.exec(`
+      UPDATE artworks
+      SET import_source = 'bookmark'
+      WHERE is_bookmarked = 2;
+    `);
+    // 4) Stamp source into existing artwork_files.meta_data JSON where absent.
+    db.exec(`
+      UPDATE artwork_files
+      SET meta_data = json_set(
+        CASE WHEN json_valid(meta_data) THEN meta_data ELSE '{}' END,
+        '$.source',
+        (SELECT a.import_source FROM artworks a WHERE a.artwork_id = artwork_files.artwork_id)
+      )
+      WHERE json_extract(CASE WHEN json_valid(meta_data) THEN meta_data ELSE '{}' END, '$.source') IS NULL
+        AND EXISTS (SELECT 1 FROM artworks a WHERE a.artwork_id = artwork_files.artwork_id);
+    `);
+  }
 
   const jobCols = db.prepare('PRAGMA table_info(sync_jobs)').all() as Array<{ name: string }>;
   if (!jobCols.some((c) => c.name === 'extra_json')) {

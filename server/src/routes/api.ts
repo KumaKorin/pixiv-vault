@@ -272,7 +272,7 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
         where.push('a.is_bookmarked = 0');
       }
       if (q.visibility === 'private' || q.visibility === 'public') {
-        where.push('a.bookmark_visibility = ?');
+        where.push('a.is_bookmarked IN (1, 2) AND a.bookmark_visibility = ?');
         params.push(q.visibility);
       }
       if (q.accountId) {
@@ -436,7 +436,7 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
         const parsed = parsePixivInput(input);
         const jobType =
           parsed.kind === 'novel' ? 'novel' : parsed.kind === 'artist' ? 'artist' : 'artwork';
-        const jobId = enqueueJob(jobType, parsed.id, accountId, storageId);
+        const jobId = enqueueJob(jobType, parsed.id, accountId, storageId, { source: 'manual' });
         void processQueue();
         return { jobId, kind: parsed.kind, targetId: parsed.id };
       } catch (err) {
