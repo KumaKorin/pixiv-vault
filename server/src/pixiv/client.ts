@@ -188,6 +188,52 @@ export function parsePixivInput(input: string): {
 export class PixivAuthError extends Error {}
 export class PixivNotFoundError extends Error {}
 
+export function extractNovelTextFromWebviewHtml(html: string): string {
+  const match = /\bnovel\s*:\s*\{/.exec(html);
+  if (!match) {
+    throw new Error('Failed to locate novel JSON payload in Pixiv webview HTML');
+  }
+  const start = match.index + match[0].length - 1;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let end = -1;
+
+  for (let i = start; i < html.length; i++) {
+    const ch = html[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      depth++;
+    } else if (ch === '}') {
+      depth--;
+      if (depth === 0) {
+        end = i + 1;
+        break;
+      }
+    }
+  }
+
+  if (end === -1) {
+    throw new Error('Unterminated novel JSON payload in Pixiv webview HTML');
+  }
+
+  const parsed = JSON.parse(html.slice(start, end)) as { text?: string; novel_text?: string };
+  if (typeof parsed.text === 'string') return parsed.text;
+  if (typeof parsed.novel_text === 'string') return parsed.novel_text;
+  throw new Error('Novel JSON payload did not contain text');
+}
+
 export class PixivClient {
   private authType: 'refresh_token' | 'cookie';
   private credentials: string;
@@ -305,6 +351,32 @@ export class PixivClient {
       throw new Error(`Pixiv App API error (${res.status}): ${text}`);
     }
     return (await res.json()) as T;
+  }
+
+  private async appGetText(url: string): Promise<string> {
+    await this.delay();
+    const token = await this.ensureAccessToken();
+    const res = await pixivFetch(url, {
+      signal: this.signal,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'User-Agent': APP_USER_AGENT,
+        'App-OS': 'ios',
+        'App-OS-Version': '14.6',
+        'Accept-Language': 'zh-CN',
+      },
+    });
+    if (res.status === 404) {
+      throw new PixivNotFoundError(`Pixiv resource not found: ${url}`);
+    }
+    if (res.status === 401 || res.status === 403) {
+      throw new PixivAuthError(`Pixiv App API auth error (${res.status})`);
+    }
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`Pixiv App API error (${res.status}): ${text}`);
+    }
+    return await res.text();
   }
 
   private async webGet<T>(url: string): Promise<T> {
@@ -447,13 +519,15 @@ export class PixivClient {
       const detail = await this.appGet<{ novel: any }>(
         `https://app-api.pixiv.net/v2/novel/detail?novel_id=${novelId}`
       );
-      const textData = await this.appGet<{ novel_text: string }>(
-        `https://app-api.pixiv.net/v1/novel/text?novel_id=${novelId}`
-      );
       const n = detail.novel;
       if (!n || n.visible === false) {
         throw new PixivNotFoundError(`Novel ${novelId} is deleted or unavailable`);
       }
+      // Pixiv deprecated /v1/novel/text (now returns 404); novel body is served via /webview/v2/novel
+      const webviewHtml = await this.appGetText(
+        `https://app-api.pixiv.net/webview/v2/novel?id=${encodeURIComponent(novelId)}&viewer_version=20221031_ai`
+      );
+      const novelText = extractNovelTextFromWebviewHtml(webviewHtml);
       const tags: PixivTag[] = (n.tags || []).map((t: any) => ({
         name: t.name,
         translated_name: t.translated_name || null,
@@ -462,7 +536,7 @@ export class PixivClient {
         novel_id: String(n.id),
         title: n.title,
         caption: n.caption || '',
-        text: textData.novel_text || '',
+        text: novelText,
         cover_url: n.image_urls?.large || n.image_urls?.medium || '',
         series_title: n.series?.title,
         tags,
