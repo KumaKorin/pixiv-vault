@@ -1,7 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import {
   ArrowLeft,
   Download,
@@ -14,6 +12,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { api, type ArtworkDetail } from '../api/client';
+import { NovelReader } from '../components/NovelReader';
 import { UgoiraCanvasPlayer } from '../components/UgoiraCanvasPlayer';
 
 export function ArtworkDetailPage() {
@@ -23,24 +22,48 @@ export function ArtworkDetailPage() {
   const [loading, setLoading] = useState(true);
   const [ugoiraMode, setUgoiraMode] = useState<'hevc' | 'canvas'>('hevc');
   const [novelText, setNovelText] = useState<string>('');
+  const [novelLoading, setNovelLoading] = useState(false);
+  const [novelError, setNovelError] = useState<string>('');
 
   useEffect(() => {
     if (!artworkId) return;
+    let cancelled = false;
     setLoading(true);
+    setDetail(null);
+    setNovelText('');
+    setNovelError('');
+    setNovelLoading(false);
     api
       .getArtwork(artworkId)
       .then(async (res) => {
+        if (cancelled) return;
         setDetail(res);
         const mdFile = res.files.find((f) => f.file_role === 'novel_md');
         if (mdFile) {
-          const textRes = await fetch(`/api/files/${mdFile.id}/content`);
-          if (textRes.ok) {
-            setNovelText(await textRes.text());
+          setNovelLoading(true);
+          try {
+            const textRes = await fetch(`/api/files/${mdFile.id}/content`);
+            if (!textRes.ok) {
+              throw new Error(`HTTP ${textRes.status}`);
+            }
+            const text = await textRes.text();
+            if (!cancelled) setNovelText(text);
+          } catch (err) {
+            if (!cancelled) {
+              setNovelError(`小说正文加载失败：${(err as Error).message}`);
+            }
+          } finally {
+            if (!cancelled) setNovelLoading(false);
           }
         }
       })
       .catch(console.error)
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [artworkId]);
 
   if (loading) {
@@ -70,6 +93,7 @@ export function ArtworkDetailPage() {
   const zipFile = detail.files.find((f) => f.file_role === 'ugoira_zip');
   const framesFile = detail.files.find((f) => f.file_role === 'ugoira_frames');
   const coverFile = detail.files.find((f) => f.file_role === 'cover');
+  const mdFile = detail.files.find((f) => f.file_role === 'novel_md');
 
   const handleToggleFollow = async () => {
     await api.updateArtist(detail.artist_id, { is_followed: !detail.artist_followed });
@@ -165,17 +189,57 @@ export function ArtworkDetailPage() {
           )}
 
           {detail.type === 'novel' && (
-            <div className="min-w-0 overflow-hidden rounded-2xl border border-white/10 bg-[#212121] p-4 sm:p-6">
-              {coverFile && (
-                <img
-                  src={`/api/files/${coverFile.id}/content`}
-                  alt={detail.title}
-                  className="mx-auto mb-6 max-h-80 max-w-full rounded-xl object-contain"
-                />
+            <div className="min-w-0 overflow-hidden rounded-2xl border border-white/10 bg-[#212121]">
+              {mdFile && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-3 py-2 text-xs text-neutral-400 sm:px-4">
+                  <span className="shrink-0">小说正文 (Markdown)</span>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    {mdFile.meta_data.encrypted ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-400">
+                        <Lock className="h-3 w-3 shrink-0" /> AES-256-GCM 已加密存储
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-neutral-400">
+                        <Unlock className="h-3 w-3 shrink-0" /> 明文存储
+                      </span>
+                    )}
+                    <a
+                      href={`/api/files/${mdFile.id}/content`}
+                      download={`${detail.artwork_id}.md`}
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[#e06e87] hover:underline"
+                    >
+                      <Download className="h-3.5 w-3.5" /> 下载 Markdown
+                    </a>
+                  </div>
+                </div>
               )}
-              <article className="prose prose-invert prose-neutral max-w-none overflow-x-auto break-words leading-relaxed [&_a]:break-all [&_a]:text-[#e06e87] [&_pre]:overflow-x-auto">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{novelText}</ReactMarkdown>
-              </article>
+              <div className="p-4 sm:p-6">
+                {coverFile && (
+                  <img
+                    src={`/api/files/${coverFile.id}/content`}
+                    alt={detail.title}
+                    className="mx-auto mb-6 max-h-80 max-w-full rounded-xl object-contain"
+                  />
+                )}
+                {!mdFile ? (
+                  <div className="py-10 text-center text-sm text-neutral-400">
+                    未找到该小说的正文归档文件。
+                  </div>
+                ) : novelLoading ? (
+                  <div className="space-y-3 py-4">
+                    <div className="pv-skeleton h-7 w-2/3 rounded" />
+                    <div className="pv-skeleton h-4 w-full rounded" />
+                    <div className="pv-skeleton h-4 w-11/12 rounded" />
+                    <div className="pv-skeleton h-4 w-4/5 rounded" />
+                  </div>
+                ) : novelError ? (
+                  <div className="rounded-xl border border-rose-700/60 bg-rose-950/50 px-4 py-3 text-sm text-rose-200">
+                    {novelError}
+                  </div>
+                ) : (
+                  <NovelReader markdown={novelText} />
+                )}
+              </div>
             </div>
           )}
 
