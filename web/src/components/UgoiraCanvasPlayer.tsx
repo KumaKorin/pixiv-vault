@@ -92,16 +92,16 @@ export function UgoiraCanvasPlayer({ zipFileId, framesFileId }: Props) {
   }, [zipFileId, framesFileId]);
 
   return (
-    <div className="relative flex flex-col items-center justify-center rounded-xl bg-[#181818] p-3">
+    <div className="relative flex min-w-0 flex-col items-center justify-center overflow-hidden rounded-xl bg-[#181818] p-2 sm:p-3">
       {status === 'loading' && (
-        <div className="py-12 text-sm text-neutral-400">正在解压并加载原生 Ugoira 帧序列...</div>
+        <div className="py-12 text-center text-sm text-neutral-400">正在解压并加载原生 Ugoira 帧序列...</div>
       )}
       {status === 'error' && (
-        <div className="py-12 text-sm text-rose-400">原生播放加载失败：{errMsg}</div>
+        <div className="break-words py-12 text-center text-sm text-rose-400">原生播放加载失败：{errMsg}</div>
       )}
       <canvas
         ref={canvasRef}
-        className={`max-h-[75vh] w-auto rounded-lg object-contain ${status === 'playing' ? 'block' : 'hidden'}`}
+        className={`h-auto max-h-[75vh] w-auto max-w-full rounded-lg object-contain ${status === 'playing' ? 'block' : 'hidden'}`}
       />
     </div>
   );

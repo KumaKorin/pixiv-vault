@@ -78,10 +78,10 @@ export function ArtworkDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           onClick={() => navigate(-1)}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#212121] px-3 py-1.5 text-sm text-white transition hover:border-[#e06e87]"
+          className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-[#212121] px-3 py-1.5 text-sm text-white transition hover:border-[#e06e87]"
         >
           <ArrowLeft className="h-4 w-4" />
           返回画廊
@@ -95,7 +95,7 @@ export function ArtworkDetailPage() {
           }
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-1.5 text-sm text-[#e06e87] hover:underline"
+          className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm text-[#e06e87] hover:underline"
         >
           在 Pixiv 查看原链接
           <ExternalLink className="h-3.5 w-3.5" />
@@ -103,11 +103,11 @@ export function ArtworkDetailPage() {
       </div>
 
       {detail.status === 'deleted' && (
-        <div className="flex items-center gap-3 rounded-2xl border border-rose-700/70 bg-rose-950/60 p-4 text-rose-200">
-          <Trash2 className="h-5 w-5 shrink-0 text-rose-400" />
-          <div className="text-sm">
+        <div className="flex items-start gap-3 rounded-2xl border border-rose-700/70 bg-rose-950/60 p-4 text-rose-200 sm:items-center">
+          <Trash2 className="mt-0.5 h-5 w-5 shrink-0 text-rose-400 sm:mt-0" />
+          <div className="min-w-0 break-words text-sm">
             <span className="font-semibold">该作品在 Pixiv 上已被删除或设为不可见</span>
-            <span className="ml-2 text-rose-300/80">
+            <span className="block text-rose-300/80 sm:ml-2 sm:inline">
               （检测时间：{detail.deleted_detected_at || '未知'}）— 以下内容来自你的离线备份。
             </span>
           </div>
@@ -116,16 +116,16 @@ export function ArtworkDetailPage() {
 
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         {/* Left: Media Content */}
-        <div className="pv-page-enter space-y-4">
+        <div className="pv-page-enter min-w-0 space-y-4">
           {detail.type === 'ugoira' && (
-            <div className="space-y-3 rounded-2xl border border-white/10 bg-[#212121] p-4">
-              <div className="flex items-center justify-between">
+            <div className="space-y-3 rounded-2xl border border-white/10 bg-[#212121] p-3 sm:p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm font-medium text-neutral-300">动图播放模式</span>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   {hevcFile && (
                     <button
                       onClick={() => setUgoiraMode('hevc')}
-                      className={`rounded-lg px-3 py-1 text-xs font-medium ${
+                      className={`whitespace-nowrap rounded-lg px-3 py-1 text-xs font-medium ${
                         ugoiraMode === 'hevc'
                           ? 'bg-[#e06e87] text-white'
                           : 'bg-[#121212] text-neutral-300'
@@ -137,7 +137,7 @@ export function ArtworkDetailPage() {
                   {zipFile && framesFile && (
                     <button
                       onClick={() => setUgoiraMode('canvas')}
-                      className={`rounded-lg px-3 py-1 text-xs font-medium ${
+                      className={`whitespace-nowrap rounded-lg px-3 py-1 text-xs font-medium ${
                         ugoiraMode === 'canvas'
                           ? 'bg-[#e06e87] text-white'
                           : 'bg-[#121212] text-neutral-300'
@@ -156,7 +156,7 @@ export function ArtworkDetailPage() {
                   autoPlay
                   loop
                   playsInline
-                  className="mx-auto max-h-[75vh] w-auto rounded-xl bg-black"
+                  className="mx-auto max-h-[75vh] w-auto max-w-full rounded-xl bg-black"
                 />
               ) : zipFile && framesFile ? (
                 <UgoiraCanvasPlayer zipFileId={zipFile.id} framesFileId={framesFile.id} />
@@ -165,15 +165,15 @@ export function ArtworkDetailPage() {
           )}
 
           {detail.type === 'novel' && (
-            <div className="rounded-2xl border border-white/10 bg-[#212121] p-6">
+            <div className="min-w-0 overflow-hidden rounded-2xl border border-white/10 bg-[#212121] p-4 sm:p-6">
               {coverFile && (
                 <img
                   src={`/api/files/${coverFile.id}/content`}
                   alt={detail.title}
-                  className="mx-auto mb-6 max-h-80 rounded-xl object-contain"
+                  className="mx-auto mb-6 max-h-80 max-w-full rounded-xl object-contain"
                 />
               )}
-              <article className="prose prose-invert prose-neutral max-w-none leading-relaxed">
+              <article className="prose prose-invert prose-neutral max-w-none overflow-x-auto break-words leading-relaxed [&_a]:break-all [&_a]:text-[#e06e87] [&_pre]:overflow-x-auto">
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>{novelText}</ReactMarkdown>
               </article>
             </div>
@@ -186,24 +186,24 @@ export function ArtworkDetailPage() {
                   key={f.id}
                   className="overflow-hidden rounded-2xl border border-white/10 bg-[#212121]"
                 >
-                  <div className="flex items-center justify-between border-b border-white/10 px-4 py-2 text-xs text-neutral-400">
-                    <span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-3 py-2 text-xs text-neutral-400 sm:px-4">
+                    <span className="shrink-0">
                       P{f.page_index} / {detail.page_count}
                     </span>
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       {f.meta_data.encrypted ? (
                         <span className="inline-flex items-center gap-1 text-emerald-400">
-                          <Lock className="h-3 w-3" /> AES-256-GCM 已加密存储
+                          <Lock className="h-3 w-3 shrink-0" /> AES-256-GCM 已加密存储
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 text-neutral-400">
-                          <Unlock className="h-3 w-3" /> 明文存储
+                          <Unlock className="h-3 w-3 shrink-0" /> 明文存储
                         </span>
                       )}
                       <a
                         href={`/api/files/${f.id}/content`}
                         download={`${detail.artwork_id}_p${f.page_index}`}
-                        className="inline-flex items-center gap-1 text-[#e06e87] hover:underline"
+                        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[#e06e87] hover:underline"
                       >
                         <Download className="h-3.5 w-3.5" /> 下载原图
                       </a>
@@ -212,7 +212,7 @@ export function ArtworkDetailPage() {
                   <img
                     src={`/api/files/${f.id}/content`}
                     alt={`${detail.title} P${f.page_index}`}
-                    className="mx-auto max-h-[85vh] w-auto object-contain"
+                    className="mx-auto max-h-[85vh] w-auto max-w-full object-contain"
                   />
                 </div>
               ))}
@@ -221,17 +221,17 @@ export function ArtworkDetailPage() {
         </div>
 
         {/* Right: Metadata & Artist Card */}
-        <div className="pv-card-enter space-y-4" style={{ '--stagger': 2 } as CSSProperties}>
-          <div className="rounded-2xl border border-white/10 bg-[#212121] p-5">
-            <h1 className="text-lg font-bold text-white">{detail.title}</h1>
-            <div className="mt-1 text-xs text-neutral-400">
+        <div className="pv-card-enter min-w-0 space-y-4" style={{ '--stagger': 2 } as CSSProperties}>
+          <div className="rounded-2xl border border-white/10 bg-[#212121] p-4 sm:p-5">
+            <h1 className="break-words text-lg font-bold text-white">{detail.title}</h1>
+            <div className="mt-1 break-words text-xs text-neutral-400">
               ID: {detail.artwork_id} · 类型: {detail.type.toUpperCase()} · 归档于{' '}
               {detail.archived_at}
             </div>
 
             {detail.caption && (
               <div
-                className="mt-4 text-sm leading-relaxed text-neutral-300"
+                className="mt-4 break-words text-sm leading-relaxed text-neutral-300 [&_a]:break-all [&_a]:text-[#e06e87] [&_a:hover]:underline"
                 dangerouslySetInnerHTML={{ __html: detail.caption }}
               />
             )}
@@ -241,7 +241,7 @@ export function ArtworkDetailPage() {
                 <Link
                   key={t.name}
                   to={`/?tag=${encodeURIComponent(t.name)}`}
-                  className="rounded-lg bg-[#121212] px-2.5 py-1 text-xs text-[#e06e87] transition hover:bg-[#e06e87] hover:text-white"
+                  className="max-w-full break-all rounded-lg bg-[#121212] px-2.5 py-1 text-xs text-[#e06e87] transition hover:bg-[#e06e87] hover:text-white"
                 >
                   #{t.name}
                   {t.translated_name ? ` (${t.translated_name})` : ''}
@@ -275,7 +275,7 @@ export function ArtworkDetailPage() {
               </div>
               <button
                 onClick={handleToggleFollow}
-                className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-medium transition ${
+                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-medium transition ${
                   detail.artist_followed
                     ? 'bg-emerald-900/60 text-emerald-300'
                     : 'bg-[#e06e87] text-white hover:bg-[#ea859b]'
@@ -361,7 +361,7 @@ export function ArtworkDetailPage() {
               {detail.files.map((f) => (
                 <div key={f.id} className="rounded-xl bg-[#121212] p-2.5 text-neutral-300">
                   <div className="flex items-center justify-between gap-2 font-medium">
-                    <span className="truncate">
+                    <span className="min-w-0 truncate">
                       [{f.file_role}] {f.storage_name}
                     </span>
                     <div className="flex shrink-0 items-center gap-1.5">

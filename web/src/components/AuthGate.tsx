@@ -82,7 +82,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       <div className="flex min-h-screen items-center justify-center bg-[#121212] p-4">
         <form
           onSubmit={handleSetup}
-          className="pv-modal-panel w-full max-w-lg space-y-5 rounded-3xl border border-white/10 bg-[#212121] p-7 shadow-2xl"
+          className="pv-modal-panel max-h-[90vh] w-full max-w-lg space-y-5 overflow-y-auto rounded-3xl border border-white/10 bg-[#212121] p-5 shadow-2xl sm:p-7"
         >
           <div className="flex items-center gap-3">
             <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#e06e87]/15 text-[#e06e87]">
@@ -104,12 +104,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
           {/* Web Key Option */}
           <div className="space-y-3 rounded-2xl border border-white/10 bg-[#121212] p-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                <Lock className="h-4 w-4 text-[#e06e87]" />
+                <Lock className="h-4 w-4 shrink-0 text-[#e06e87]" />
                 Web 控制台访问密钥
               </div>
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-neutral-300">
+              <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs text-neutral-300">
                 <input
                   type="checkbox"
                   checked={enableWebKey}
@@ -134,12 +134,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
           {/* API Bearer Key Option */}
           <div className="space-y-3 rounded-2xl border border-white/10 bg-[#121212] p-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                <KeyRound className="h-4 w-4 text-[#e06e87]" />
+                <KeyRound className="h-4 w-4 shrink-0 text-[#e06e87]" />
                 API Bearer 密钥
               </div>
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-neutral-300">
+              <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs text-neutral-300">
                 <input
                   type="checkbox"
                   checked={enableApiKey}
@@ -148,23 +148,23 @@ export function AuthGate({ children }: { children: ReactNode }) {
                 <span>{enableApiKey ? '已开启' : '不启用'}</span>
               </label>
             </div>
-            <p className="text-xs text-neutral-400">
+            <p className="break-words text-xs text-neutral-400">
               启用后，外部脚本或 Swagger (/docs) 调用 <code className="text-neutral-300">/api/*</code>{' '}
-              需携带 <code className="text-neutral-300">Authorization: Bearer &lt;key&gt;</code>。
+              需携带 <code className="break-all text-neutral-300">Authorization: Bearer &lt;key&gt;</code>。
             </p>
             {enableApiKey && (
-              <div className="flex gap-2">
+              <div className="flex flex-col gap-2 sm:flex-row">
                 <input
                   type="text"
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
                   placeholder="输入或随机生成 API Bearer 密钥..."
-                  className="flex-1 rounded-xl border border-white/10 bg-[#212121] px-3.5 py-2 font-mono text-xs text-white focus:border-[#e06e87] focus:outline-none"
+                  className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#212121] px-3.5 py-2 font-mono text-xs text-white focus:border-[#e06e87] focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setApiKey(`pv_${randomTokenHex(20)}`)}
-                  className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-[#212121] px-3 py-2 text-xs text-[#e06e87] hover:bg-[#2c2c2c]"
+                  className="inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-white/10 bg-[#212121] px-3 py-2 text-xs text-[#e06e87] hover:bg-[#2c2c2c]"
                 >
                   <Sparkles className="h-3.5 w-3.5" /> 随机生成
                 </button>
@@ -206,7 +206,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       <div className="flex min-h-screen items-center justify-center bg-[#121212] p-4">
         <form
           onSubmit={handleLogin}
-          className="pv-modal-panel w-full max-w-sm space-y-4 rounded-3xl border border-white/10 bg-[#212121] p-7 shadow-2xl"
+          className="pv-modal-panel w-full max-w-sm space-y-4 rounded-3xl border border-white/10 bg-[#212121] p-5 shadow-2xl sm:p-7"
         >
           <div className="flex items-center gap-3">
             <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#e06e87]/15 text-[#e06e87]">

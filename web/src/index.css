@@ -115,9 +115,11 @@
 }
 
 @layer base {
+  html,
   body {
     background-color: #121212;
     color: #ffffff;
+    overflow-x: clip;
   }
 
   button:not(:disabled),

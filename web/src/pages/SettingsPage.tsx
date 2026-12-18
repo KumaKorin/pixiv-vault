@@ -480,32 +480,32 @@ export function SettingsPage() {
   return (
     <div className="space-y-6">
       {/* Unified Section Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#212121] px-5 py-4">
-        <div className="flex items-center gap-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#212121] px-4 py-4 sm:px-5">
+        <div className="flex min-w-0 items-center gap-3.5">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#e06e87]/15 text-[#e06e87]">
             <ActiveIcon className="h-5 w-5" />
           </div>
-          <div>
-            <h1 className="text-lg font-bold text-white">{TAB_META[tab].title}</h1>
-            <p className="text-xs text-neutral-400">{TAB_META[tab].desc}</p>
+          <div className="min-w-0">
+            <h1 className="break-words text-lg font-bold text-white">{TAB_META[tab].title}</h1>
+            <p className="break-words text-xs text-neutral-400">{TAB_META[tab].desc}</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {tab === 'storages' && (
             <button
               onClick={() => setMigrateOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#121212] px-4 py-2 text-sm font-medium text-white transition hover:border-[#e06e87]/60 hover:bg-[#2a2a2a]"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-[#121212] px-3.5 py-2 text-sm font-medium text-white transition hover:border-[#e06e87]/60 hover:bg-[#2a2a2a] sm:px-4"
             >
-              <ArrowRightLeft className="h-4 w-4 text-[#e06e87]" />
+              <ArrowRightLeft className="h-4 w-4 shrink-0 text-[#e06e87]" />
               跨存储迁移
             </button>
           )}
           {addLabel && (
             <button
               onClick={handleHeaderAdd}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#e06e87] px-4 py-2 text-sm font-medium text-white shadow-sm shadow-[#e06e87]/25 transition hover:bg-[#ea859b]"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#e06e87] px-3.5 py-2 text-sm font-medium text-white shadow-sm shadow-[#e06e87]/25 transition hover:bg-[#ea859b] sm:px-4"
             >
-              <Plus className="h-4 w-4" />
+              <Plus className="h-4 w-4 shrink-0" />
               {addLabel}
             </button>
           )}
@@ -537,15 +537,15 @@ export function SettingsPage() {
                 <div
                   key={acc.id}
                   onClick={() => setSelectedAccount(acc)}
-                  className="cursor-pointer rounded-2xl border border-white/10 bg-[#212121] p-5 transition duration-200 hover:-translate-y-0.5 hover:border-[#e06e87]/60 hover:shadow-lg hover:shadow-[#e06e87]/10"
+                  className="min-w-0 cursor-pointer rounded-2xl border border-white/10 bg-[#212121] p-4 transition duration-200 hover:-translate-y-0.5 hover:border-[#e06e87]/60 hover:shadow-lg hover:shadow-[#e06e87]/10 sm:p-5"
                 >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
                       {acc.avatar_url ? (
                         <img
                           src={acc.avatar_url}
                           alt={acc.name}
-                          className="h-10 w-10 rounded-full object-cover"
+                          className="h-10 w-10 shrink-0 rounded-full object-cover"
                         />
                       ) : (
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#121212] text-sm font-bold text-[#e06e87]">
@@ -554,7 +554,7 @@ export function SettingsPage() {
                       )}
                       <div className="min-w-0">
                         <div className="truncate font-semibold text-white">{acc.name}</div>
-                        <div className="mt-0.5 text-xs text-neutral-400">
+                        <div className="mt-0.5 break-words text-xs text-neutral-400">
                           {acc.auth_type} · 每 {acc.baseline_hours}h · {acc.storage_name || '默认'}
                         </div>
                       </div>
@@ -569,9 +569,9 @@ export function SettingsPage() {
                           flash(`已触发账号「${acc.name}」的 Baseline 快照同步`);
                           loadAll();
                         }}
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#e06e87]/15 px-3 py-1.5 text-xs text-[#e06e87] transition hover:bg-[#e06e87]/25"
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-[#e06e87]/15 px-3 py-1.5 text-xs text-[#e06e87] transition hover:bg-[#e06e87]/25"
                       >
-                        <RefreshCw className="h-3.5 w-3.5" /> 立即同步
+                        <RefreshCw className="h-3.5 w-3.5 shrink-0" /> 立即同步
                       </button>
                       <button
                         onClick={async () => {
@@ -586,43 +586,47 @@ export function SettingsPage() {
                   </div>
 
                   <div
-                    className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3 text-xs"
+                    className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-white/10 pt-3 text-xs"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <span className="text-neutral-400">目标存储：</span>
-                    <select
-                      value={acc.storage_id ?? ''}
-                      onChange={async (e) => {
-                        const val = e.target.value ? Number(e.target.value) : null;
-                        await api.updateAccount(acc.id, { storage_id: val });
-                        flash(`已更新账号「${acc.name}」的存储后端`);
-                        loadAll();
-                      }}
-                      className="rounded-lg border border-white/10 bg-[#121212] px-2.5 py-1 text-neutral-200"
-                    >
-                      <option value="">使用默认存储</option>
-                      {storages.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} ({s.type})
-                        </option>
-                      ))}
-                    </select>
-
-                    <span className="ml-2 text-neutral-400">Baseline (h)：</span>
-                    <input
-                      type="number"
-                      min={1}
-                      defaultValue={acc.baseline_hours}
-                      onBlur={async (e) => {
-                        const hrs = Math.max(1, Number(e.target.value || 12));
-                        if (hrs !== acc.baseline_hours) {
-                          await api.updateAccount(acc.id, { baseline_hours: hrs });
-                          flash(`已更新账号「${acc.name}」Baseline 为 ${hrs} 小时`);
+                    <label className="flex min-w-0 max-w-full items-center gap-2">
+                      <span className="shrink-0 text-neutral-400">目标存储：</span>
+                      <select
+                        value={acc.storage_id ?? ''}
+                        onChange={async (e) => {
+                          const val = e.target.value ? Number(e.target.value) : null;
+                          await api.updateAccount(acc.id, { storage_id: val });
+                          flash(`已更新账号「${acc.name}」的存储后端`);
                           loadAll();
-                        }
-                      }}
-                      className="w-16 rounded-lg border border-white/10 bg-[#121212] px-2 py-1 text-neutral-200"
-                    />
+                        }}
+                        className="min-w-0 max-w-full rounded-lg border border-white/10 bg-[#121212] px-2.5 py-1 text-neutral-200"
+                      >
+                        <option value="">使用默认存储</option>
+                        {storages.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name} ({s.type})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="flex items-center gap-2">
+                      <span className="shrink-0 text-neutral-400">Baseline (h)：</span>
+                      <input
+                        type="number"
+                        min={1}
+                        defaultValue={acc.baseline_hours}
+                        onBlur={async (e) => {
+                          const hrs = Math.max(1, Number(e.target.value || 12));
+                          if (hrs !== acc.baseline_hours) {
+                            await api.updateAccount(acc.id, { baseline_hours: hrs });
+                            flash(`已更新账号「${acc.name}」Baseline 为 ${hrs} 小时`);
+                            loadAll();
+                          }
+                        }}
+                        className="w-16 rounded-lg border border-white/10 bg-[#121212] px-2 py-1 text-neutral-200"
+                      />
+                    </label>
                   </div>
                 </div>
               ))}
@@ -638,14 +642,14 @@ export function SettingsPage() {
             <div
               key={s.id}
               onClick={() => openStorageDetail(s)}
-              className="cursor-pointer rounded-2xl border border-white/10 bg-[#212121] p-5 transition duration-200 hover:-translate-y-0.5 hover:border-[#e06e87]/60 hover:shadow-lg hover:shadow-[#e06e87]/10"
+              className="min-w-0 cursor-pointer rounded-2xl border border-white/10 bg-[#212121] p-4 transition duration-200 hover:-translate-y-0.5 hover:border-[#e06e87]/60 hover:shadow-lg hover:shadow-[#e06e87]/10 sm:p-5"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2 font-semibold text-white">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 break-words font-semibold text-white">
                     {s.name}
                     {s.is_default && (
-                      <span className="rounded bg-[#e06e87]/20 px-2 py-0.5 text-[10px] text-[#e06e87]">
+                      <span className="shrink-0 rounded bg-[#e06e87]/20 px-2 py-0.5 text-[10px] text-[#e06e87]">
                         默认
                       </span>
                     )}
@@ -658,7 +662,7 @@ export function SettingsPage() {
                     <span>{s.encryption_enabled ? '内容加密：开' : '内容加密：关'}</span>
                   </div>
                 </div>
-                <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
                   <button
                     onClick={async () => {
                       await api.updateStorage(s.id, {
@@ -717,7 +721,7 @@ export function SettingsPage() {
             <div
               key={ar.artist_id}
               onClick={() => setSelectedArtist(ar)}
-              className="flex cursor-pointer items-center justify-between rounded-2xl border border-white/10 bg-[#212121] p-4 transition duration-200 hover:-translate-y-0.5 hover:border-[#e06e87]/60 hover:shadow-lg hover:shadow-[#e06e87]/10"
+              className="flex min-w-0 cursor-pointer items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#212121] p-3.5 transition duration-200 hover:-translate-y-0.5 hover:border-[#e06e87]/60 hover:shadow-lg hover:shadow-[#e06e87]/10 sm:p-4"
             >
               <div className="flex min-w-0 items-center gap-3">
                 {ar.avatar_local_path ? (
@@ -738,13 +742,13 @@ export function SettingsPage() {
                   </div>
                 </div>
               </div>
-              <div className="flex shrink-0 gap-2" onClick={(e) => e.stopPropagation()}>
+              <div className="flex shrink-0 gap-1.5 sm:gap-2" onClick={(e) => e.stopPropagation()}>
                 <button
                   onClick={async () => {
                     await api.syncArtist(ar.artist_id);
                     flash(`已触发画师 ${ar.name} 信息同步`, 'ok');
                   }}
-                  className="rounded-lg bg-[#121212] px-2.5 py-1 text-xs text-[#e06e87] hover:bg-[#2c2c2c]"
+                  className="whitespace-nowrap rounded-lg bg-[#121212] px-2.5 py-1 text-xs text-[#e06e87] hover:bg-[#2c2c2c]"
                 >
                   拉取
                 </button>
@@ -753,7 +757,7 @@ export function SettingsPage() {
                     await api.updateArtist(ar.artist_id, { is_followed: !ar.is_followed });
                     loadArtists(followedPage, archivedPage, artistQuery);
                   }}
-                  className={`rounded-lg px-2.5 py-1 text-xs ${
+                  className={`whitespace-nowrap rounded-lg px-2.5 py-1 text-xs ${
                     ar.is_followed
                       ? 'bg-emerald-900/60 text-emerald-300'
                       : 'bg-[#121212] text-neutral-400'
@@ -772,21 +776,21 @@ export function SettingsPage() {
             onChange: (next: number) => void
           ) =>
             totalPagesNum > 1 && (
-              <div className="flex items-center justify-between border-t border-white/10 pt-3 text-xs">
+              <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-3 text-xs">
                 <button
                   disabled={pageNum <= 1}
                   onClick={() => onChange(Math.max(1, pageNum - 1))}
-                  className="rounded-lg border border-white/10 bg-[#121212] px-3 py-1 text-white hover:border-[#e06e87] disabled:opacity-40"
+                  className="shrink-0 whitespace-nowrap rounded-lg border border-white/10 bg-[#121212] px-3 py-1 text-white hover:border-[#e06e87] disabled:opacity-40"
                 >
                   上一页
                 </button>
-                <span className="text-neutral-400">
+                <span className="text-center text-neutral-400">
                   第 {pageNum} / {totalPagesNum} 页（共 {totalItems} 位）
                 </span>
                 <button
                   disabled={pageNum >= totalPagesNum}
                   onClick={() => onChange(Math.min(totalPagesNum, pageNum + 1))}
-                  className="rounded-lg border border-white/10 bg-[#121212] px-3 py-1 text-white hover:border-[#e06e87] disabled:opacity-40"
+                  className="shrink-0 whitespace-nowrap rounded-lg border border-white/10 bg-[#121212] px-3 py-1 text-white hover:border-[#e06e87] disabled:opacity-40"
                 >
                   下一页
                 </button>
@@ -803,9 +807,9 @@ export function SettingsPage() {
                   setArchivedPage(1);
                   setArtistQuery(artistQueryDraft.trim());
                 }}
-                className="flex gap-2 rounded-2xl border border-white/10 bg-[#212121] p-3.5"
+                className="flex min-w-0 gap-2 rounded-2xl border border-white/10 bg-[#212121] p-3 sm:p-3.5"
               >
-                <div className="relative flex-1">
+                <div className="relative min-w-0 flex-1">
                   <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-neutral-500" />
                   <input
                     type="text"
@@ -817,7 +821,7 @@ export function SettingsPage() {
                 </div>
                 <button
                   type="submit"
-                  className="rounded-xl bg-[#e06e87] px-4 py-2 text-sm font-medium text-white hover:bg-[#ea859b]"
+                  className="shrink-0 whitespace-nowrap rounded-xl bg-[#e06e87] px-3 py-2 text-sm font-medium text-white hover:bg-[#ea859b] sm:px-4"
                 >
                   搜索
                 </button>
@@ -830,7 +834,7 @@ export function SettingsPage() {
                       setFollowedPage(1);
                       setArchivedPage(1);
                     }}
-                    className="rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-neutral-300 hover:bg-[#2c2c2c]"
+                    className="shrink-0 whitespace-nowrap rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-neutral-300 hover:bg-[#2c2c2c]"
                   >
                     清除
                   </button>
@@ -838,7 +842,7 @@ export function SettingsPage() {
               </form>
 
               {/* Section 1: Followed Artists */}
-              <div className="space-y-3 rounded-2xl border border-white/10 bg-[#212121]/50 p-5">
+              <div className="space-y-3 rounded-2xl border border-white/10 bg-[#212121]/50 p-4 sm:p-5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
                     <h2 className="text-base font-semibold text-white">已关注画师</h2>
@@ -864,7 +868,7 @@ export function SettingsPage() {
               </div>
 
               {/* Section 2: Archived (Unfollowed) Artists */}
-              <div className="space-y-3 rounded-2xl border border-white/10 bg-[#212121]/50 p-5">
+              <div className="space-y-3 rounded-2xl border border-white/10 bg-[#212121]/50 p-4 sm:p-5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
                     <h2 className="text-base font-semibold text-white">已归档的画师</h2>
@@ -893,10 +897,10 @@ export function SettingsPage() {
       {/* TAB 4: JOBS & WEBHOOK */}
       {tab === 'jobs' && (
         <div key="tab-jobs" className="pv-page-enter grid gap-6 lg:grid-cols-[420px_1fr]">
-          <div className="space-y-3 rounded-2xl border border-white/10 bg-[#212121] p-5">
+          <div className="min-w-0 space-y-3 rounded-2xl border border-white/10 bg-[#212121] p-4 sm:p-5">
             <h2 className="font-semibold text-white">重试策略与自定义 Webhook</h2>
-            <div className="grid grid-cols-3 gap-2.5">
-              <label className="block text-xs text-neutral-400">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <label className="block min-w-0 text-xs text-neutral-400">
                 最大重试次数
                 <input
                   type="number"
@@ -906,7 +910,7 @@ export function SettingsPage() {
                   className="mt-1 w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
                 />
               </label>
-              <label className="block text-xs text-neutral-400">
+              <label className="block min-w-0 text-xs text-neutral-400">
                 重试间隔（秒）
                 <input
                   type="number"
@@ -918,7 +922,7 @@ export function SettingsPage() {
                   className="mt-1 w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
                 />
               </label>
-              <label className="block text-xs text-neutral-400">
+              <label className="block min-w-0 text-xs text-neutral-400">
                 并行任务数
                 <input
                   type="number"
@@ -942,11 +946,11 @@ export function SettingsPage() {
               重试耗尽后触发失败 Webhook
             </label>
 
-            <div className="grid grid-cols-[100px_1fr] gap-2">
+            <div className="grid grid-cols-[96px_1fr] gap-2 sm:grid-cols-[100px_1fr]">
               <select
                 value={settings.webhook_method || 'POST'}
                 onChange={(e) => setSettings({ ...settings, webhook_method: e.target.value })}
-                className="rounded-xl border border-white/10 bg-[#121212] px-2.5 py-2 text-sm text-white"
+                className="min-w-0 rounded-xl border border-white/10 bg-[#121212] px-2.5 py-2 text-sm text-white"
               >
                 <option value="POST">POST</option>
                 <option value="PUT">PUT</option>
@@ -957,7 +961,7 @@ export function SettingsPage() {
                 value={settings.webhook_url || ''}
                 onChange={(e) => setSettings({ ...settings, webhook_url: e.target.value })}
                 placeholder="Webhook URL"
-                className="w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
+                className="min-w-0 w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
               />
             </div>
 
@@ -1036,7 +1040,7 @@ export function SettingsPage() {
             </div>
           </div>
 
-          <div className="space-y-4 rounded-2xl border border-white/10 bg-[#212121] p-5">
+          <div className="min-w-0 space-y-4 rounded-2xl border border-white/10 bg-[#212121] p-4 sm:p-5">
             {(() => {
               const failedCount =
                 jobsSummary.find((s) => s.status === 'failed')?.count ?? 0;
@@ -1047,7 +1051,7 @@ export function SettingsPage() {
               return (
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                       <h2 className="font-semibold text-white">任务队列</h2>
                       <span className="rounded-full bg-[#121212] px-3 py-1 text-xs font-semibold">
                         <span className="text-rose-400" title="失败任务数">
@@ -1063,7 +1067,7 @@ export function SettingsPage() {
                         </span>
                       </span>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                       {failedCount > 0 && (
                         <button
                           onClick={async () => {
@@ -1075,14 +1079,14 @@ export function SettingsPage() {
                               flash(`重试失败任务出错：${(err as Error).message}`);
                             }
                           }}
-                          className="inline-flex items-center gap-1 rounded-lg bg-rose-500/15 px-2.5 py-1 text-xs font-medium text-rose-300 hover:bg-rose-500/25"
+                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-rose-500/15 px-2.5 py-1 text-xs font-medium text-rose-300 hover:bg-rose-500/25"
                         >
-                          <RotateCcw className="h-3.5 w-3.5" /> 重试全部失败 ({failedCount})
+                          <RotateCcw className="h-3.5 w-3.5 shrink-0" /> 重试全部失败 ({failedCount})
                         </button>
                       )}
                       <button
                         onClick={() => loadJobs(jobsPage)}
-                        className="inline-flex items-center gap-1 text-xs text-[#e06e87] hover:underline"
+                        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-[#e06e87] hover:underline"
                       >
                         <RefreshCw className="h-3.5 w-3.5" /> 刷新
                       </button>
@@ -1102,19 +1106,19 @@ export function SettingsPage() {
                       runningJobs.map((j) => (
                         <div
                           key={j.id}
-                          className="flex items-center justify-between rounded-xl border border-[#e06e87]/40 bg-[#121212] p-3 text-xs"
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e06e87]/40 bg-[#121212] p-3 text-xs"
                         >
-                          <div className="flex items-center gap-2">
-                            <RefreshCw className="h-4 w-4 animate-spin text-[#e06e87]" />
-                            <span className="font-medium text-white">
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <RefreshCw className="h-4 w-4 shrink-0 animate-spin text-[#e06e87]" />
+                            <span className="break-all font-medium text-white">
                               #{j.id} [{j.job_type}] {j.target_id}
                             </span>
-                            <span className="rounded bg-[#e06e87]/20 px-1.5 py-0.5 text-[10px] text-[#e06e87]">
+                            <span className="shrink-0 rounded bg-[#e06e87]/20 px-1.5 py-0.5 text-[10px] text-[#e06e87]">
                               执行中
                             </span>
                           </div>
-                          <div className="flex items-center gap-3">
-                            <span className="text-neutral-500">
+                          <div className="flex shrink-0 items-center gap-3">
+                            <span className="whitespace-nowrap text-neutral-500">
                               重试 {j.retry_count}/{j.max_retries}
                             </span>
                             <button
@@ -1127,7 +1131,7 @@ export function SettingsPage() {
                                   flash(`取消失败：${(err as Error).message}`, 'err');
                                 }
                               }}
-                              className="rounded-lg bg-rose-500/15 px-2.5 py-1 text-rose-300 hover:bg-rose-500/25"
+                              className="whitespace-nowrap rounded-lg bg-rose-500/15 px-2.5 py-1 text-rose-300 hover:bg-rose-500/25"
                             >
                               取消
                             </button>
@@ -1151,10 +1155,10 @@ export function SettingsPage() {
                         jobs.map((j) => (
                           <div
                             key={j.id}
-                            className="flex items-center justify-between rounded-xl bg-[#121212] p-3 text-xs"
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#121212] p-3 text-xs sm:flex-nowrap"
                           >
                             <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                 {j.status === 'failed' ? (
                                   <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
                                 ) : j.status === 'completed' ? (
@@ -1164,10 +1168,10 @@ export function SettingsPage() {
                                 ) : (
                                   <Clock className="h-4 w-4 shrink-0 text-amber-400" />
                                 )}
-                                <span className="font-medium text-neutral-200">
+                                <span className="break-all font-medium text-neutral-200">
                                   #{j.id} [{j.job_type}] {j.target_id}
                                 </span>
-                                <span className="rounded bg-[#212121] px-1.5 py-0.5 text-[10px] text-neutral-300">
+                                <span className="shrink-0 rounded bg-[#212121] px-1.5 py-0.5 text-[10px] text-neutral-300">
                                   {j.status === 'pending'
                                     ? '排队中'
                                     : j.status === 'completed'
@@ -1176,13 +1180,13 @@ export function SettingsPage() {
                                         ? '已取消'
                                         : '失败'}
                                 </span>
-                                <span className="text-neutral-500">
+                                <span className="shrink-0 whitespace-nowrap text-neutral-500">
                                   重试 {j.retry_count}/{j.max_retries}
                                 </span>
                               </div>
                               {j.last_error && (
                                 <div
-                                  className={`mt-1 truncate ${
+                                  className={`mt-1 break-words sm:truncate ${
                                     j.status === 'cancelled' ? 'text-neutral-400' : 'text-rose-400'
                                   }`}
                                   title={j.last_error}
@@ -1202,7 +1206,7 @@ export function SettingsPage() {
                                     flash(`取消失败：${(err as Error).message}`, 'err');
                                   }
                                 }}
-                                className="ml-3 shrink-0 rounded-lg bg-rose-500/15 px-2.5 py-1 text-rose-300 hover:bg-rose-500/25"
+                                className="shrink-0 whitespace-nowrap rounded-lg bg-rose-500/15 px-2.5 py-1 text-rose-300 hover:bg-rose-500/25 sm:ml-3"
                               >
                                 取消
                               </button>
@@ -1213,7 +1217,7 @@ export function SettingsPage() {
                                   await api.retryJob(j.id);
                                   loadJobs(jobsPage);
                                 }}
-                                className="ml-3 shrink-0 rounded-lg bg-[#e06e87]/15 px-2.5 py-1 text-[#e06e87] hover:bg-[#e06e87]/25"
+                                className="shrink-0 whitespace-nowrap rounded-lg bg-[#e06e87]/15 px-2.5 py-1 text-[#e06e87] hover:bg-[#e06e87]/25 sm:ml-3"
                               >
                                 重试
                               </button>
@@ -1226,21 +1230,21 @@ export function SettingsPage() {
 
                   {/* Pagination */}
                   {totalJobPages > 1 && (
-                    <div className="flex items-center justify-between border-t border-white/10 pt-3 text-xs">
+                    <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-3 text-xs">
                       <button
                         disabled={jobsPage <= 1}
                         onClick={() => setJobsPage((p) => Math.max(1, p - 1))}
-                        className="rounded-lg border border-white/10 bg-[#121212] px-3 py-1 text-white hover:border-[#e06e87] disabled:opacity-40"
+                        className="shrink-0 whitespace-nowrap rounded-lg border border-white/10 bg-[#121212] px-3 py-1 text-white hover:border-[#e06e87] disabled:opacity-40"
                       >
                         上一页
                       </button>
-                      <span className="text-neutral-400">
+                      <span className="text-center text-neutral-400">
                         第 {jobsPage} / {totalJobPages} 页（共 {jobsTotal} 条）
                       </span>
                       <button
                         disabled={jobsPage >= totalJobPages}
                         onClick={() => setJobsPage((p) => Math.min(totalJobPages, p + 1))}
-                        className="rounded-lg border border-white/10 bg-[#121212] px-3 py-1 text-white hover:border-[#e06e87] disabled:opacity-40"
+                        className="shrink-0 whitespace-nowrap rounded-lg border border-white/10 bg-[#121212] px-3 py-1 text-white hover:border-[#e06e87] disabled:opacity-40"
                       >
                         下一页
                       </button>
@@ -1257,7 +1261,7 @@ export function SettingsPage() {
       {tab === 'security' && (
         <div key="tab-security" className="pv-page-enter grid gap-6 lg:grid-cols-2">
           {/* Card 1: Web Access Key & API Bearer Key */}
-          <div className="space-y-4 rounded-2xl border border-white/10 bg-[#212121] p-6">
+          <div className="min-w-0 space-y-4 rounded-2xl border border-white/10 bg-[#212121] p-4 sm:p-6">
             <div>
               <h2 className="text-base font-semibold text-white">访问密钥与 API Bearer 鉴权</h2>
               <p className="mt-0.5 text-xs text-neutral-400">
@@ -1329,7 +1333,7 @@ export function SettingsPage() {
           </div>
 
           {/* Card 2: HTTP / SOCKS5 Proxy */}
-          <div className="space-y-4 rounded-2xl border border-white/10 bg-[#212121] p-6">
+          <div className="min-w-0 space-y-4 rounded-2xl border border-white/10 bg-[#212121] p-4 sm:p-6">
             <div>
               <h2 className="text-base font-semibold text-white">Pixiv 网络代理（HTTP / SOCKS5）</h2>
               <p className="mt-0.5 text-xs text-neutral-400">
@@ -1353,8 +1357,8 @@ export function SettingsPage() {
 
               {settings.proxy_type && settings.proxy_type !== 'none' && (
                 <>
-                  <div className="grid grid-cols-[1fr_110px] gap-3">
-                    <label className="block text-xs text-neutral-400">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_110px]">
+                    <label className="block min-w-0 text-xs text-neutral-400">
                       代理主机 (Host)
                       <input
                         value={settings.proxy_host || ''}
@@ -1363,7 +1367,7 @@ export function SettingsPage() {
                         className="mt-1 w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
                       />
                     </label>
-                    <label className="block text-xs text-neutral-400">
+                    <label className="block min-w-0 text-xs text-neutral-400">
                       端口 (Port)
                       <input
                         type="number"
@@ -1375,7 +1379,7 @@ export function SettingsPage() {
                     </label>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <label className="block text-xs text-neutral-400">
                       用户名（可选）
                       <input
@@ -1436,7 +1440,7 @@ export function SettingsPage() {
             className="pv-modal-backdrop fixed inset-0 bg-black/75 backdrop-blur-xs"
             onClick={() => setAddAccountOpen(false)}
           />
-          <div className="pv-modal-panel relative z-10 w-full max-w-lg space-y-4 rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
+          <div className="pv-modal-panel relative z-10 max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl border border-white/15 bg-[#212121] p-4 shadow-2xl sm:p-6">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-white">添加 Pixiv 账号</h2>
               <button
@@ -1447,7 +1451,7 @@ export function SettingsPage() {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#121212] p-1 text-xs font-medium">
+            <div className="grid grid-cols-1 gap-2 rounded-xl bg-[#121212] p-1 text-xs font-medium sm:grid-cols-2">
               <button
                 onClick={() => setAddAccountMode('oauth')}
                 className={`rounded-lg py-2 transition ${
@@ -1551,11 +1555,11 @@ export function SettingsPage() {
                   placeholder="账号备注名（如：主号）"
                   className="w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
                 />
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <select
                     value={accAuthType}
                     onChange={(e) => setAccAuthType(e.target.value as any)}
-                    className="rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
+                    className="min-w-0 rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
                   >
                     <option value="refresh_token">Refresh Token (推荐)</option>
                     <option value="cookie">Cookie (PHPSESSID)</option>
@@ -1639,7 +1643,7 @@ export function SettingsPage() {
             className="pv-modal-backdrop fixed inset-0 bg-black/75 backdrop-blur-xs"
             onClick={closeStorageModal}
           />
-          <div className="pv-modal-panel relative z-10 max-h-[90vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
+          <div className="pv-modal-panel relative z-10 max-h-[90vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-2xl border border-white/15 bg-[#212121] p-4 shadow-2xl sm:p-6">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-white">
                 {editingStorageId !== null ? '编辑存储后端' : '添加存储后端'}
@@ -1657,12 +1661,12 @@ export function SettingsPage() {
               placeholder="存储名称（如：Cloudreve V4 私人盘）"
               className="w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
             />
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <select
                 disabled={editingStorageId !== null}
                 value={stType}
                 onChange={(e) => setStType(e.target.value as any)}
-                className="rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white disabled:opacity-60"
+                className="min-w-0 rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white disabled:opacity-60"
               >
                 <option value="local">Local 本地目录</option>
                 <option value="webdav">WebDAV</option>
@@ -1674,9 +1678,9 @@ export function SettingsPage() {
                 value={stPriority}
                 onChange={(e) => setStPriority(Number(e.target.value))}
                 placeholder="优先级"
-                className="rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
+                className="min-w-0 rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
               />
-              <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white">
+              <label className="flex min-w-0 items-center gap-2 rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white">
                 <input
                   type="checkbox"
                   checked={stEncrypt}
@@ -1703,19 +1707,19 @@ export function SettingsPage() {
                   placeholder="WebDAV 地址（如 https://dav.example.com/dav）"
                   className="w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
                 />
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <input
                     value={stDavUser}
                     onChange={(e) => setStDavUser(e.target.value)}
                     placeholder="用户名"
-                    className="rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
+                    className="min-w-0 rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
                   />
                   <input
                     type="password"
                     value={stDavPass}
                     onChange={(e) => setStDavPass(e.target.value)}
                     placeholder="密码"
-                    className="rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
+                    className="min-w-0 rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
                   />
                 </div>
                 <input
@@ -1735,43 +1739,43 @@ export function SettingsPage() {
                   placeholder="Endpoint URL（AWS S3 可留空，R2/MinIO 必填）"
                   className="w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
                 />
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <input
                     value={stS3Region}
                     onChange={(e) => setStS3Region(e.target.value)}
                     placeholder="Region（如 auto / us-east-1）"
-                    className="rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
+                    className="min-w-0 rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
                   />
                   <input
                     value={stS3Bucket}
                     onChange={(e) => setStS3Bucket(e.target.value)}
                     placeholder="Bucket 名称"
-                    className="rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
+                    className="min-w-0 rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <input
                     value={stS3KeyId}
                     onChange={(e) => setStS3KeyId(e.target.value)}
                     placeholder="Access Key ID"
-                    className="rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
+                    className="min-w-0 rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
                   />
                   <input
                     type="password"
                     value={stS3Secret}
                     onChange={(e) => setStS3Secret(e.target.value)}
                     placeholder="Secret Access Key"
-                    className="rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
+                    className="min-w-0 rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <input
                     value={stS3Prefix}
                     onChange={(e) => setStS3Prefix(e.target.value)}
                     placeholder="路径前缀（可选）"
-                    className="rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
+                    className="min-w-0 rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
                   />
-                  <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-xs text-white">
+                  <label className="flex min-w-0 items-center gap-2 rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-xs text-white">
                     <input
                       type="checkbox"
                       checked={stS3PathStyle}
@@ -1791,19 +1795,19 @@ export function SettingsPage() {
                   placeholder="Cloudreve 站点地址（如 https://pan.example.com）"
                   className="w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
                 />
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <input
                     value={stCrClientId}
                     onChange={(e) => setStCrClientId(e.target.value)}
                     placeholder="Client ID"
-                    className="rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
+                    className="min-w-0 rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
                   />
                   <input
                     type="password"
                     value={stCrClientSecret}
                     onChange={(e) => setStCrClientSecret(e.target.value)}
                     placeholder="Client Secret"
-                    className="rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
+                    className="min-w-0 rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
                   />
                 </div>
                 <input
@@ -1812,18 +1816,18 @@ export function SettingsPage() {
                   placeholder="合法的 Redirect URI（需在 Cloudreve 后台注册）"
                   className="w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-xs text-white"
                 />
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <input
                     value={stCrScope}
                     onChange={(e) => setStCrScope(e.target.value)}
                     placeholder="Scope（空格分隔）"
-                    className="rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-xs text-white"
+                    className="min-w-0 rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-xs text-white"
                   />
                   <input
                     value={stCrRootPath}
                     onChange={(e) => setStCrRootPath(e.target.value)}
                     placeholder="根目录（默认 /pixiv-vault）"
-                    className="rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-xs text-white"
+                    className="min-w-0 rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-xs text-white"
                   />
                 </div>
 
@@ -1913,7 +1917,7 @@ export function SettingsPage() {
             className="pv-modal-backdrop fixed inset-0 bg-black/75 backdrop-blur-xs"
             onClick={() => setAddArtistOpen(false)}
           />
-          <div className="pv-modal-panel relative z-10 w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
+          <div className="pv-modal-panel relative z-10 max-h-[90vh] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl border border-white/15 bg-[#212121] p-4 shadow-2xl sm:p-6">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-white">添加关注画师</h2>
               <button
@@ -1968,7 +1972,7 @@ export function SettingsPage() {
             className="pv-modal-backdrop fixed inset-0 bg-black/75 backdrop-blur-xs"
             onClick={() => setMigrateOpen(false)}
           />
-          <div className="pv-modal-panel relative z-10 w-full max-w-lg space-y-4 rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
+          <div className="pv-modal-panel relative z-10 max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl border border-white/15 bg-[#212121] p-4 shadow-2xl sm:p-6">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-base font-bold text-white">
                 <ArrowRightLeft className="h-4 w-4 text-[#e06e87]" />
@@ -1988,7 +1992,7 @@ export function SettingsPage() {
               <select
                 value={migFrom}
                 onChange={(e) => setMigFrom(e.target.value ? Number(e.target.value) : '')}
-                className="rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
+                className="min-w-0 w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
               >
                 <option value="">选择源存储...</option>
                 {storages.map((s) => (
@@ -2000,7 +2004,7 @@ export function SettingsPage() {
               <select
                 value={migTo}
                 onChange={(e) => setMigTo(e.target.value ? Number(e.target.value) : '')}
-                className="rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
+                className="min-w-0 w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-sm text-white"
               >
                 <option value="">选择目标存储...</option>
                 {storages.map((s) => (
@@ -2048,7 +2052,7 @@ export function SettingsPage() {
             className="pv-modal-backdrop fixed inset-0 bg-black/75 backdrop-blur-xs"
             onClick={() => setSelectedAccount(null)}
           />
-          <div className="pv-modal-panel relative z-10 w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
+          <div className="pv-modal-panel relative z-10 max-h-[90vh] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl border border-white/15 bg-[#212121] p-4 shadow-2xl sm:p-6">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-white">账户详细信息</h2>
               <button
@@ -2078,34 +2082,34 @@ export function SettingsPage() {
               </div>
             </div>
             <div className="space-y-2 rounded-xl bg-[#121212] p-4 text-xs text-neutral-300">
-              <div className="flex justify-between">
-                <span className="text-neutral-400">认证方式</span>
-                <span>{selectedAccount.auth_type}</span>
+              <div className="flex justify-between gap-3">
+                <span className="shrink-0 text-neutral-400">认证方式</span>
+                <span className="min-w-0 break-all text-right">{selectedAccount.auth_type}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-neutral-400">已收录作品数</span>
+              <div className="flex justify-between gap-3">
+                <span className="shrink-0 text-neutral-400">已收录作品数</span>
                 <span className="font-semibold text-[#e06e87]">
                   {selectedAccount.archived_count ?? 0}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-neutral-400">Baseline 周期</span>
-                <span>每 {selectedAccount.baseline_hours} 小时</span>
+              <div className="flex justify-between gap-3">
+                <span className="shrink-0 text-neutral-400">Baseline 周期</span>
+                <span className="text-right">每 {selectedAccount.baseline_hours} 小时</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-neutral-400">目标存储</span>
-                <span>{selectedAccount.storage_name || '默认存储'}</span>
+              <div className="flex justify-between gap-3">
+                <span className="shrink-0 text-neutral-400">目标存储</span>
+                <span className="min-w-0 break-words text-right">{selectedAccount.storage_name || '默认存储'}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-neutral-400">上次同步时间</span>
-                <span>{selectedAccount.last_sync_at || '尚未同步'}</span>
+              <div className="flex justify-between gap-3">
+                <span className="shrink-0 text-neutral-400">上次同步时间</span>
+                <span className="min-w-0 break-words text-right">{selectedAccount.last_sync_at || '尚未同步'}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-neutral-400">上次同步状态</span>
-                <span>{selectedAccount.last_sync_status || '-'}</span>
+              <div className="flex justify-between gap-3">
+                <span className="shrink-0 text-neutral-400">上次同步状态</span>
+                <span className="min-w-0 break-words text-right">{selectedAccount.last_sync_status || '-'}</span>
               </div>
               {selectedAccount.last_sync_error && (
-                <div className="pt-1 text-rose-400">{selectedAccount.last_sync_error}</div>
+                <div className="break-words pt-1 text-rose-400">{selectedAccount.last_sync_error}</div>
               )}
             </div>
           </div>
@@ -2119,12 +2123,12 @@ export function SettingsPage() {
             className="pv-modal-backdrop fixed inset-0 bg-black/75 backdrop-blur-xs"
             onClick={() => setSelectedStorage(null)}
           />
-          <div className="pv-modal-panel relative z-10 w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-white">{selectedStorage.name} · 存储统计</h2>
+          <div className="pv-modal-panel relative z-10 max-h-[90vh] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl border border-white/15 bg-[#212121] p-4 shadow-2xl sm:p-6">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="min-w-0 break-words text-base font-bold text-white">{selectedStorage.name} · 存储统计</h2>
               <button
                 onClick={() => setSelectedStorage(null)}
-                className="rounded-lg p-1 text-neutral-400 hover:bg-[#2c2c2c] hover:text-white"
+                className="shrink-0 rounded-lg p-1 text-neutral-400 hover:bg-[#2c2c2c] hover:text-white"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -2161,7 +2165,7 @@ export function SettingsPage() {
               <div className="py-6 text-center text-xs text-neutral-400">加载统计中...</div>
             )}
 
-            <div className="flex items-center justify-between rounded-xl bg-[#121212] p-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#121212] p-3 text-xs">
               <span className="text-neutral-400">展示优先级（数值越大越优先）</span>
               <input
                 type="number"
@@ -2178,7 +2182,7 @@ export function SettingsPage() {
               />
             </div>
 
-            <div className="flex justify-between text-xs text-neutral-400">
+            <div className="flex flex-wrap justify-between gap-2 text-xs text-neutral-400">
               <span>类型：{selectedStorage.type}</span>
               <span>最后写入：{storageStats?.last_file_at || '暂无'}</span>
             </div>
@@ -2284,7 +2288,7 @@ export function SettingsPage() {
             className="pv-modal-backdrop fixed inset-0 bg-black/75 backdrop-blur-xs"
             onClick={() => setSelectedArtist(null)}
           />
-          <div className="pv-modal-panel relative z-10 w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#212121] p-6 shadow-2xl">
+          <div className="pv-modal-panel relative z-10 max-h-[90vh] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl border border-white/15 bg-[#212121] p-4 shadow-2xl sm:p-6">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-white">画师信息</h2>
               <button
@@ -2310,7 +2314,7 @@ export function SettingsPage() {
                 <div className="truncate text-base font-bold text-white">
                   {selectedArtist.name}
                 </div>
-                <div className="flex items-center gap-2 text-xs text-neutral-400">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-400">
                   <span>
                     Artist ID: {selectedArtist.artist_id} · 已归档 {selectedArtist.artwork_count}{' '}
                     个作品
@@ -2345,7 +2349,7 @@ export function SettingsPage() {
                 }}
               />
             </label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <button
                 onClick={async () => {
                   await api.syncArtist(selectedArtist.artist_id);

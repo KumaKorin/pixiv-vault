@@ -157,7 +157,7 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
             className="pv-modal-backdrop fixed inset-0 bg-black/70 backdrop-blur-xs"
             onClick={onClose}
           />
-          <aside className="pv-drawer-enter relative z-10 h-full w-64 border-r border-white/10 bg-[#1a1a1a]">
+          <aside className="pv-drawer-enter relative z-10 h-full w-64 max-w-[85vw] overflow-y-auto border-r border-white/10 bg-[#1a1a1a]">
             <button
               onClick={onClose}
               className="absolute top-4 right-4 rounded-lg p-1 text-neutral-400 hover:bg-[#2a2a2a] hover:text-white active:scale-95"
@@ -176,7 +176,7 @@ function CloudreveCallbackPage() {
   const [copied, setCopied] = useState(false);
   const fullUrl = window.location.href;
   return (
-    <div className="mx-auto mt-16 max-w-lg space-y-4 rounded-2xl border border-white/10 bg-[#212121] p-6">
+    <div className="mx-auto mt-10 max-w-lg space-y-4 rounded-2xl border border-white/10 bg-[#212121] p-5 sm:mt-16 sm:p-6">
       <h1 className="text-lg font-bold text-white">Cloudreve 授权回调</h1>
       <p className="text-xs text-neutral-400">
         请复制下方完整的回调链接，粘贴回「添加存储后端」窗口的回调输入框中：
@@ -221,7 +221,7 @@ function LayoutShell() {
           <div className="w-9" />
         </header>
 
-        <main key={pathname} className="pv-page-enter mx-auto w-full max-w-7xl flex-1 px-4 py-6 lg:px-8">
+        <main key={pathname} className="pv-page-enter mx-auto w-full min-w-0 max-w-7xl flex-1 px-3 py-4 sm:px-4 sm:py-6 lg:px-8">
           <Routes>
             <Route path="/" element={<GalleryPage />} />
             <Route path="/artwork/:artworkId" element={<ArtworkDetailPage />} />
