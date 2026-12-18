@@ -259,6 +259,8 @@ export const api = {
   cancelJob: (id: number) => req<{ ok: boolean }>(`/api/jobs/${id}/cancel`, { method: 'POST' }),
   retryFailedJobs: () =>
     req<{ ok: boolean; requeued: number }>('/api/jobs/retry-failed', { method: 'POST' }),
+  clearCompletedJobs: () =>
+    req<{ ok: boolean; deleted: number }>('/api/jobs/completed', { method: 'DELETE' }),
   getSnapshots: () => req<any[]>('/api/snapshots'),
   getSettings: () => req<Record<string, string>>('/api/settings'),
   saveSettings: (body: Record<string, string>) =>

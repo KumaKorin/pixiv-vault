@@ -1468,6 +1468,17 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
     }
   );
 
+  app.delete(
+    '/api/jobs/completed',
+    {
+      schema: { tags: ['Jobs'], summary: 'Delete all completed sync job records' },
+    },
+    async () => {
+      const res = db.prepare("DELETE FROM sync_jobs WHERE status = 'completed'").run();
+      return { ok: true, deleted: res.changes };
+    }
+  );
+
   app.get(
     '/api/snapshots',
     {

@@ -114,6 +114,9 @@ export function SettingsPage() {
   const [jobsSummary, setJobsSummary] = useState<Array<{ status: string; count: number }>>([]);
   const [jobsTotal, setJobsTotal] = useState(0);
   const [jobsPage, setJobsPage] = useState(1);
+  const [jobsStatusFilter, setJobsStatusFilter] = useState<
+    '' | 'pending' | 'completed' | 'failed' | 'cancelled'
+  >('');
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -222,8 +225,8 @@ export function SettingsPage() {
     setArchivedTotal(aRes.total);
   };
 
-  const loadJobs = async (page = jobsPage) => {
-    const j = await api.getJobs(page, 20);
+  const loadJobs = async (page = jobsPage, status = jobsStatusFilter) => {
+    const j = await api.getJobs(page, 20, status || undefined);
     setJobs(j.jobs);
     setRunningJobs(j.running || []);
     setJobsTotal(j.total || 0);
@@ -284,12 +287,12 @@ export function SettingsPage() {
 
   useEffect(() => {
     if (tab !== 'jobs') return;
-    loadJobs(jobsPage).catch(() => {});
+    loadJobs(jobsPage, jobsStatusFilter).catch(() => {});
     const timer = setInterval(() => {
-      loadJobs(jobsPage).catch(() => {});
+      loadJobs(jobsPage, jobsStatusFilter).catch(() => {});
     }, 3000);
     return () => clearInterval(timer);
-  }, [tab, jobsPage]);
+  }, [tab, jobsPage, jobsStatusFilter]);
 
   const flash = (msg: string, type?: 'ok' | 'err') => {
     const inferred: 'ok' | 'err' =
@@ -1042,12 +1045,56 @@ export function SettingsPage() {
 
           <div className="min-w-0 space-y-4 rounded-2xl border border-white/10 bg-[#212121] p-4 sm:p-5">
             {(() => {
+              const pendingCount =
+                jobsSummary.find((s) => s.status === 'pending')?.count ?? 0;
               const failedCount =
                 jobsSummary.find((s) => s.status === 'failed')?.count ?? 0;
               const completedCount =
                 jobsSummary.find((s) => s.status === 'completed')?.count ?? 0;
+              const cancelledCount =
+                jobsSummary.find((s) => s.status === 'cancelled')?.count ?? 0;
+              const runningCount =
+                jobsSummary.find((s) => s.status === 'running')?.count ?? 0;
               const totalCount = jobsSummary.reduce((acc, s) => acc + s.count, 0);
+              const historyTotalCount = totalCount - runningCount;
               const totalJobPages = Math.max(1, Math.ceil(jobsTotal / 20));
+              const filterOptions: Array<{
+                value: '' | 'pending' | 'completed' | 'failed' | 'cancelled';
+                label: string;
+                count: number;
+                activeClass: string;
+              }> = [
+                {
+                  value: '',
+                  label: '全部',
+                  count: historyTotalCount,
+                  activeClass: 'bg-[#e06e87] text-white',
+                },
+                {
+                  value: 'pending',
+                  label: '排队中',
+                  count: pendingCount,
+                  activeClass: 'bg-amber-600 text-white',
+                },
+                {
+                  value: 'completed',
+                  label: '已完成',
+                  count: completedCount,
+                  activeClass: 'bg-emerald-600 text-white',
+                },
+                {
+                  value: 'failed',
+                  label: '失败',
+                  count: failedCount,
+                  activeClass: 'bg-rose-600 text-white',
+                },
+                {
+                  value: 'cancelled',
+                  label: '已取消',
+                  count: cancelledCount,
+                  activeClass: 'bg-neutral-600 text-white',
+                },
+              ];
               return (
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1074,7 +1121,7 @@ export function SettingsPage() {
                             try {
                               const res = await api.retryFailedJobs();
                               flash(`已重新排队 ${res.requeued} 个失败任务`);
-                              loadJobs(jobsPage);
+                              loadJobs(jobsPage, jobsStatusFilter);
                             } catch (err) {
                               flash(`重试失败任务出错：${(err as Error).message}`);
                             }
@@ -1084,8 +1131,34 @@ export function SettingsPage() {
                           <RotateCcw className="h-3.5 w-3.5 shrink-0" /> 重试全部失败 ({failedCount})
                         </button>
                       )}
+                      {completedCount > 0 && (
+                        <button
+                          onClick={async () => {
+                            if (
+                              !window.confirm(
+                                `确定清空全部 ${completedCount} 条已完成任务记录吗？（不会影响已归档作品）`
+                              )
+                            ) {
+                              return;
+                            }
+                            try {
+                              const res = await api.clearCompletedJobs();
+                              flash(`已清空 ${res.deleted} 条已完成任务记录`, 'ok');
+                              const nextPage =
+                                jobsStatusFilter === 'completed' || jobsPage > 1 ? 1 : jobsPage;
+                              setJobsPage(nextPage);
+                              loadJobs(nextPage, jobsStatusFilter);
+                            } catch (err) {
+                              flash(`清空已完成任务出错：${(err as Error).message}`, 'err');
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-white/10 px-2.5 py-1 text-xs font-medium text-neutral-200 hover:bg-white/15"
+                        >
+                          <Trash2 className="h-3.5 w-3.5 shrink-0" /> 清空已完成 ({completedCount})
+                        </button>
+                      )}
                       <button
-                        onClick={() => loadJobs(jobsPage)}
+                        onClick={() => loadJobs(jobsPage, jobsStatusFilter)}
                         className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-[#e06e87] hover:underline"
                       >
                         <RefreshCw className="h-3.5 w-3.5" /> 刷新
@@ -1142,14 +1215,38 @@ export function SettingsPage() {
                   </div>
 
                   {/* Pending & History Jobs Section */}
-                  <div className="space-y-2">
-                    <div className="text-xs font-semibold tracking-wider text-neutral-400 uppercase">
-                      等待执行与历史记录
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs font-semibold tracking-wider text-neutral-400 uppercase">
+                        等待执行与历史记录
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {filterOptions.map((opt) => {
+                          const active = jobsStatusFilter === opt.value;
+                          return (
+                            <button
+                              key={opt.value || 'all'}
+                              type="button"
+                              onClick={() => {
+                                setJobsStatusFilter(opt.value);
+                                setJobsPage(1);
+                              }}
+                              className={`whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                                active
+                                  ? opt.activeClass
+                                  : 'bg-[#121212] text-neutral-400 hover:bg-[#2c2c2c] hover:text-neutral-200'
+                              }`}
+                            >
+                              {opt.label} ({opt.count})
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                     <div className="space-y-2">
                       {jobs.length === 0 ? (
                         <div className="rounded-xl bg-[#121212] px-3 py-4 text-center text-xs text-neutral-500">
-                          暂无任务记录
+                          {jobsStatusFilter ? '暂无符合筛选条件的任务记录' : '暂无任务记录'}
                         </div>
                       ) : (
                         jobs.map((j) => (
