@@ -21,12 +21,46 @@ import {
 import { encryptCredential, generateRandomHexKey } from '../utils/crypto.js';
 import { resetProxyDispatcher, testProxyConnection } from '../utils/proxy.js';
 import {
+  PASSPORT_RETURN_COOKIE_NAME,
   SESSION_COOKIE_NAME,
+  buildCookieHeader,
+  buildSessionCookieHeader,
+  clearAllPassportSessions,
+  createPassportSessionCookie,
+  createPassportSessionRecord,
   createSessionToken,
+  deletePassportSession,
   hashKey,
   isRequestAuthenticated,
+  parseCookies,
+  parsePassportSessionCookie,
   timingSafeEqualHex,
 } from '../utils/auth.js';
+import {
+  generatePassportTicket,
+  getPassportConfig,
+  isSubjectAllowed,
+  isUuid,
+  redeemPassportIntrospect,
+  redeemPassportTicket,
+  resolveCallbackUrl,
+} from '../utils/passport.js';
+
+function sanitizeReturnTo(raw: string | undefined): string {
+  if (!raw || typeof raw !== 'string') return '/';
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) {
+    return '/';
+  }
+  return trimmed;
+}
+
+const PROTECTED_SETTINGS_KEYS = new Set([
+  'web_access_key_hash',
+  'api_bearer_key_hash',
+  'auth_session_version',
+  'passport_app_secret_enc',
+]);
 
 export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
   // ---------------- Auth & Onboarding ----------------
@@ -35,17 +69,20 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
     {
       schema: {
         tags: ['Auth'],
-        summary: 'Check onboarding status and whether Web/API authentication is active',
+        summary: 'Check onboarding status and whether Web/API/Passport authentication is active',
       },
     },
     async (req) => {
       const setupCompleted = getSetting('setup_completed', '0') === '1';
-      const { webAuthEnabled, apiAuthEnabled, authenticated } = isRequestAuthenticated(req);
+      const { webAuthEnabled, apiAuthEnabled, passportEnabled, authenticated, user } =
+        await isRequestAuthenticated(req);
       return {
         setup_completed: setupCompleted,
         web_auth_enabled: webAuthEnabled,
         api_auth_enabled: apiAuthEnabled,
+        passport_enabled: passportEnabled,
         authenticated,
+        user: authenticated ? user : null,
       };
     }
   );
@@ -100,10 +137,7 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
 
       if (body.enableWebKey) {
         const token = createSessionToken();
-        reply.header(
-          'Set-Cookie',
-          `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`
-        );
+        reply.header('Set-Cookie', buildSessionCookieHeader(req, token, 2592000));
       }
 
       return { ok: true };
@@ -133,10 +167,7 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
         return reply.code(401).send({ error: '访问密钥错误' });
       }
       const token = createSessionToken();
-      reply.header(
-        'Set-Cookie',
-        `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`
-      );
+      reply.header('Set-Cookie', buildSessionCookieHeader(req, token, 2592000));
       return { ok: true };
     }
   );
@@ -146,12 +177,312 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
     {
       schema: { tags: ['Auth'], summary: 'Clear Web Console session cookie' },
     },
-    async (_req, reply) => {
-      reply.header(
-        'Set-Cookie',
-        `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`
-      );
+    async (req, reply) => {
+      const cookies = parseCookies(req.headers.cookie);
+      const passportSessionId = parsePassportSessionCookie(cookies[SESSION_COOKIE_NAME]);
+      if (passportSessionId) {
+        deletePassportSession(passportSessionId);
+      }
+      reply.header('Set-Cookie', buildSessionCookieHeader(req, '', 0));
       return { ok: true };
+    }
+  );
+
+  // ---------------- MIAOMC Passport Auth ----------------
+  app.get(
+    '/api/auth/passport/login',
+    {
+      schema: {
+        tags: ['Auth'],
+        summary: 'Start MIAOMC Passport OAuth ticket flow and redirect to authorize page',
+        querystring: {
+          type: 'object',
+          properties: {
+            returnTo: { type: 'string' },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const cfg = getPassportConfig();
+      if (!cfg.enabled) {
+        return reply.redirect(
+          `/?passport_error=${encodeURIComponent('MIAOMC Passport 尚未连接或已禁用')}`
+        );
+      }
+
+      const q = (req.query || {}) as { returnTo?: string };
+      const returnTo = sanitizeReturnTo(q.returnTo);
+      if (returnTo !== '/') {
+        reply.header('Set-Cookie', buildCookieHeader(req, PASSPORT_RETURN_COOKIE_NAME, returnTo, 900));
+      }
+
+      const callbackUrl = resolveCallbackUrl(req, cfg.callbackUrl);
+      const res = await generatePassportTicket(cfg, callbackUrl);
+      if (!res.ok || !res.data?.redirect_to) {
+        return reply.redirect(
+          `/?passport_error=${encodeURIComponent(`发起 Passport 登录失败：${res.message}`)}`
+        );
+      }
+
+      return reply.redirect(res.data.redirect_to);
+    }
+  );
+
+  app.get(
+    '/api/auth/passport/callback',
+    {
+      schema: {
+        tags: ['Auth'],
+        summary: 'Handle MIAOMC Passport authorization callback and establish server session',
+        querystring: {
+          type: 'object',
+          properties: {
+            'passport-ticket': { type: 'string' },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const cookies = parseCookies(req.headers.cookie);
+      const returnTo = sanitizeReturnTo(cookies[PASSPORT_RETURN_COOKIE_NAME]);
+      const clearReturnCookie = buildCookieHeader(req, PASSPORT_RETURN_COOKIE_NAME, '', 0);
+
+      const q = (req.query || {}) as { 'passport-ticket'?: string };
+      const rawTicket = typeof q['passport-ticket'] === 'string' ? q['passport-ticket'].trim() : '';
+      if (!rawTicket || rawTicket.length > 256) {
+        reply.header('Set-Cookie', clearReturnCookie);
+        return reply.redirect(
+          `/?passport_error=${encodeURIComponent('缺少有效的 passport-ticket 回调参数')}`
+        );
+      }
+
+      const cfg = getPassportConfig();
+      if (!cfg.enabled) {
+        reply.header('Set-Cookie', clearReturnCookie);
+        return reply.redirect(
+          `/?passport_error=${encodeURIComponent('MIAOMC Passport 尚未连接或已禁用')}`
+        );
+      }
+
+      const ticketRes = await redeemPassportTicket(cfg, rawTicket);
+      if (!ticketRes.ok || !ticketRes.data?.introspect_token) {
+        reply.header('Set-Cookie', clearReturnCookie);
+        return reply.redirect(
+          `/?passport_error=${encodeURIComponent(`票据兑换失败：${ticketRes.message}`)}`
+        );
+      }
+
+      const introspectToken = ticketRes.data.introspect_token;
+      const introspectRes = await redeemPassportIntrospect(cfg, introspectToken);
+      if (!introspectRes.ok || !introspectRes.data?.introspect_data) {
+        reply.header('Set-Cookie', clearReturnCookie);
+        return reply.redirect(
+          `/?passport_error=${encodeURIComponent(`身份校验失败：${introspectRes.message}`)}`
+        );
+      }
+
+      const { introspect_data: introspectData, required_data: requiredData } = introspectRes.data;
+      if (!isSubjectAllowed(introspectData.subject_id, cfg)) {
+        reply.header('Set-Cookie', clearReturnCookie);
+        const label = introspectData.subject_name
+          ? `${introspectData.subject_name} (${introspectData.subject_id})`
+          : introspectData.subject_id;
+        return reply.redirect(
+          `/?passport_error=${encodeURIComponent(`账号 ${label} 不在允许登录的白名单中`)}`
+        );
+      }
+
+      const sessionId = createPassportSessionRecord(introspectToken, introspectData, requiredData);
+      const nowSec = Math.floor(Date.now() / 1000);
+      const rawMaxAge =
+        typeof introspectData.meta_data?.expired_at === 'number'
+          ? introspectData.meta_data.expired_at - nowSec
+          : 604800;
+      const maxAge = Math.max(60, Math.min(604800, Math.floor(rawMaxAge)));
+
+      const sessionCookie = buildSessionCookieHeader(
+        req,
+        createPassportSessionCookie(sessionId),
+        maxAge
+      );
+      reply.header('Set-Cookie', [sessionCookie, clearReturnCookie]);
+      return reply.redirect(returnTo);
+    }
+  );
+
+  app.get(
+    '/api/auth/passport/config',
+    {
+      schema: {
+        tags: ['Auth'],
+        summary: 'Get MIAOMC Passport integration configuration (never exposes app_secret)',
+      },
+    },
+    async () => {
+      const cfg = getPassportConfig();
+      return {
+        enabled: cfg.enabled,
+        managed_by_env: cfg.managedByEnv,
+        api_base: cfg.apiBase,
+        app_id: cfg.appId,
+        has_app_secret: cfg.hasAppSecret,
+        callback_url: cfg.callbackUrl,
+        allowed_subjects: cfg.allowedSubjectsRaw,
+      };
+    }
+  );
+
+  app.put(
+    '/api/auth/passport/config',
+    {
+      schema: {
+        tags: ['Auth'],
+        summary: 'Configure, enable, or disconnect MIAOMC Passport login',
+        body: {
+          type: 'object',
+          properties: {
+            enabled: { type: 'boolean' },
+            apiBase: { type: 'string' },
+            appId: { type: 'string' },
+            appSecret: { type: 'string' },
+            callbackUrl: { type: 'string' },
+            allowedSubjects: { type: 'string' },
+            clearSecret: { type: 'boolean' },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const body = (req.body || {}) as {
+        enabled?: boolean;
+        apiBase?: string;
+        appId?: string;
+        appSecret?: string;
+        callbackUrl?: string;
+        allowedSubjects?: string;
+        clearSecret?: boolean;
+      };
+
+      const prevCfg = getPassportConfig();
+      const nextEnabled = Boolean(body.enabled);
+
+      const nextApiBase =
+        body.apiBase !== undefined
+          ? body.apiBase.trim().replace(/\/+$/, '')
+          : prevCfg.apiBase;
+      const nextAppId = body.appId !== undefined ? body.appId.trim() : prevCfg.appId;
+      const nextCallbackUrl =
+        body.callbackUrl !== undefined
+          ? body.callbackUrl.trim().replace(/\/+$/, '')
+          : prevCfg.callbackUrl;
+      const nextAllowedSubjects =
+        body.allowedSubjects !== undefined
+          ? body.allowedSubjects
+          : prevCfg.allowedSubjectsRaw;
+
+      const rawSecret =
+        body.appSecret !== undefined && body.appSecret !== '••••••••'
+          ? body.appSecret.trim()
+          : '';
+      const resolvedSecret = body.clearSecret
+        ? ''
+        : rawSecret || prevCfg.appSecret;
+
+      if (nextEnabled) {
+        if (!/^https?:\/\/.+/i.test(nextApiBase)) {
+          return reply.code(400).send({ error: 'API Base URL 必须以 http:// 或 https:// 开头' });
+        }
+        if (!isUuid(nextAppId)) {
+          return reply.code(400).send({ error: 'App ID 必须是合法的 UUID 格式' });
+        }
+        if (!resolvedSecret) {
+          return reply.code(400).send({ error: '启用 MIAOMC Passport 时必须填写 App Secret' });
+        }
+        if (nextCallbackUrl && !/^https?:\/\/.+/i.test(nextCallbackUrl)) {
+          return reply.code(400).send({ error: '回调地址必须以 http:// 或 https:// 开头' });
+        }
+      }
+
+      if (body.apiBase !== undefined) setSetting('passport_api_base', nextApiBase);
+      if (body.appId !== undefined) setSetting('passport_app_id', nextAppId);
+      if (body.callbackUrl !== undefined) setSetting('passport_callback_url', nextCallbackUrl);
+      if (body.allowedSubjects !== undefined) {
+        setSetting('passport_allowed_subjects', nextAllowedSubjects);
+      }
+
+      if (body.clearSecret) {
+        setSetting('passport_app_secret_enc', '');
+      } else if (rawSecret) {
+        setSetting('passport_app_secret_enc', encryptCredential(rawSecret));
+      }
+
+      if (nextEnabled) {
+        if (nextAppId !== prevCfg.appId) {
+          clearAllPassportSessions();
+        }
+        setSetting('passport_enabled', '1');
+      } else {
+        setSetting('passport_enabled', '0');
+        clearAllPassportSessions();
+      }
+
+      return { ok: true, enabled: nextEnabled };
+    }
+  );
+
+  app.post(
+    '/api/auth/passport/test',
+    {
+      schema: {
+        tags: ['Auth'],
+        summary: 'Test MIAOMC Passport connectivity, HMAC signature, and callback whitelist',
+        body: {
+          type: 'object',
+          properties: {
+            apiBase: { type: 'string' },
+            appId: { type: 'string' },
+            appSecret: { type: 'string' },
+            callbackUrl: { type: 'string' },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const body = (req.body || {}) as {
+        apiBase?: string;
+        appId?: string;
+        appSecret?: string;
+        callbackUrl?: string;
+      };
+      const prevCfg = getPassportConfig();
+      const apiBase = (body.apiBase?.trim() || prevCfg.apiBase).replace(/\/+$/, '');
+      const appId = body.appId?.trim() || prevCfg.appId;
+      const appSecret =
+        body.appSecret && body.appSecret !== '••••••••' && body.appSecret.trim()
+          ? body.appSecret.trim()
+          : prevCfg.appSecret;
+      const callbackUrl = resolveCallbackUrl(req, body.callbackUrl?.trim() || prevCfg.callbackUrl);
+
+      if (!/^https?:\/\/.+/i.test(apiBase)) {
+        return reply.code(400).send({ error: 'API Base URL 必须以 http:// 或 https:// 开头' });
+      }
+      if (!isUuid(appId)) {
+        return reply.code(400).send({ error: 'App ID 必须是合法的 UUID 格式' });
+      }
+      if (!appSecret) {
+        return reply.code(400).send({ error: '请先填写 App Secret' });
+      }
+
+      const res = await generatePassportTicket({ appId, appSecret, apiBase }, callbackUrl);
+      return {
+        ok: res.ok,
+        message: res.ok
+          ? '连接成功！App ID、HMAC-SHA256 签名及回调白名单均校验通过'
+          : `连接失败${res.httpStatus ? ` (HTTP ${res.httpStatus})` : ''}：${res.message}`,
+        callbackUrl,
+        requestId: res.requestId,
+      };
     }
   );
 
@@ -188,10 +519,7 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
           const nextVer = String(Number(getSetting('auth_session_version', '1')) + 1);
           setSetting('auth_session_version', nextVer);
           const token = createSessionToken();
-          reply.header(
-            'Set-Cookie',
-            `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`
-          );
+          reply.header('Set-Cookie', buildSessionCookieHeader(req, token, 2592000));
         } else if (!getSetting('web_access_key_hash', '')) {
           return reply.code(400).send({ error: '启用 Web 访问密钥时必须提供密钥' });
         }
@@ -1509,14 +1837,9 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
         key: string;
         value: string;
       }>;
-      const hiddenKeys = new Set([
-        'web_access_key_hash',
-        'api_bearer_key_hash',
-        'auth_session_version',
-      ]);
       const out: Record<string, string> = {};
       for (const r of rows) {
-        if (!hiddenKeys.has(r.key)) out[r.key] = r.value;
+        if (!PROTECTED_SETTINGS_KEYS.has(r.key)) out[r.key] = r.value;
       }
       return out;
     }
@@ -1530,6 +1853,7 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
     async (req) => {
       const body = req.body as Record<string, string | number | boolean>;
       for (const [k, v] of Object.entries(body)) {
+        if (PROTECTED_SETTINGS_KEYS.has(k)) continue;
         setSetting(k, String(v));
       }
       resetProxyDispatcher();

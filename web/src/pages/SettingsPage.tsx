@@ -5,6 +5,7 @@ import {
   ArrowRightLeft,
   CheckCircle2,
   Clock,
+  Copy,
   Database,
   ExternalLink,
   KeyRound,
@@ -29,6 +30,7 @@ import {
   type StorageStats,
   type SyncJob,
 } from '../api/client';
+import { useAuth } from '../components/AuthGate';
 
 type Tab = 'accounts' | 'storages' | 'artists' | 'jobs' | 'security';
 
@@ -93,6 +95,7 @@ function formatBytes(bytes: number): string {
 
 export function SettingsPage() {
   const [searchParams] = useSearchParams();
+  const { status: authStatus, refreshAuth } = useAuth();
   const rawTab = searchParams.get('tab') as Tab | null;
   const tab: Tab =
     rawTab && ['accounts', 'storages', 'artists', 'jobs', 'security'].includes(rawTab)
@@ -202,6 +205,19 @@ export function SettingsPage() {
   const [authApiEnabled, setAuthApiEnabled] = useState(false);
   const [authApiKey, setAuthApiKey] = useState('');
 
+  // MIAOMC Passport Form
+  const [ppEnabled, setPpEnabled] = useState(false);
+  const [ppActive, setPpActive] = useState(false);
+  const [ppManagedByEnv, setPpManagedByEnv] = useState(false);
+  const [ppApiBase, setPpApiBase] = useState('https://passport.miaomc.cn/api/v1');
+  const [ppAppId, setPpAppId] = useState('');
+  const [ppAppSecret, setPpAppSecret] = useState('');
+  const [ppHasSecret, setPpHasSecret] = useState(false);
+  const [ppCallbackUrl, setPpCallbackUrl] = useState('');
+  const [ppAllowedSubjects, setPpAllowedSubjects] = useState('');
+  const [ppTesting, setPpTesting] = useState(false);
+  const [ppSaving, setPpSaving] = useState(false);
+
   const loadArtists = async (
     fPage = followedPage,
     aPage = archivedPage,
@@ -234,7 +250,7 @@ export function SettingsPage() {
   };
 
   const loadAll = async () => {
-    const [a, s, fRes, aRes, j, st, auth] = await Promise.all([
+    const [a, s, fRes, aRes, j, st, auth, pp] = await Promise.all([
       api.getAccounts(),
       api.getStorages(),
       api.getArtistsPage({
@@ -252,6 +268,7 @@ export function SettingsPage() {
       api.getJobs(jobsPage, 20),
       api.getSettings(),
       api.getAuthStatus(),
+      api.getPassportConfig(),
     ]);
     setAccounts(a);
     setStorages(s);
@@ -274,6 +291,14 @@ export function SettingsPage() {
     setSettings(st);
     setAuthWebEnabled(auth.web_auth_enabled);
     setAuthApiEnabled(auth.api_auth_enabled);
+    setPpActive(pp.enabled);
+    setPpEnabled(pp.enabled);
+    setPpManagedByEnv(pp.managed_by_env);
+    setPpApiBase(pp.api_base || 'https://passport.miaomc.cn/api/v1');
+    setPpAppId(pp.app_id || '');
+    setPpHasSecret(pp.has_app_secret);
+    setPpCallbackUrl(pp.callback_url || '');
+    setPpAllowedSubjects(pp.allowed_subjects || '');
   };
 
   useEffect(() => {
@@ -1357,6 +1382,214 @@ export function SettingsPage() {
       {/* TAB 5: SECURITY & PROXY */}
       {tab === 'security' && (
         <div key="tab-security" className="pv-page-enter grid gap-6 lg:grid-cols-2">
+          {/* Card 0: MIAOMC Passport */}
+          <div className="space-y-4 rounded-2xl border border-white/10 bg-[#212121] p-6 lg:col-span-2">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-semibold text-white">MIAOMC Passport 统一登录</h2>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      ppActive
+                        ? 'bg-emerald-500/15 text-emerald-300'
+                        : 'bg-[#121212] text-neutral-400'
+                    }`}
+                  >
+                    {ppActive ? '已连接' : '未连接 · 仅 Token 登录'}
+                  </span>
+                  {ppManagedByEnv && (
+                    <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
+                      环境变量托管
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-xs text-neutral-400">
+                  接入 MIAOMC Passport 后，前端登录页将切换为 Passport 登录；未连接时仅显示访问密钥 Token 登录。
+                </p>
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-[#121212] px-3 py-2 text-xs font-medium text-white">
+                <input
+                  type="checkbox"
+                  checked={ppEnabled}
+                  onChange={(e) => setPpEnabled(e.target.checked)}
+                />
+                <span>启用 MIAOMC Passport 登录</span>
+              </label>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <label className="block text-xs text-neutral-400">
+                API Base URL
+                <input
+                  value={ppApiBase}
+                  onChange={(e) => setPpApiBase(e.target.value)}
+                  placeholder="https://passport.miaomc.cn/api/v1"
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 font-mono text-xs text-white focus:border-[#e06e87] focus:outline-none"
+                />
+              </label>
+              <label className="block text-xs text-neutral-400">
+                App ID (UUID)
+                <input
+                  value={ppAppId}
+                  onChange={(e) => setPpAppId(e.target.value)}
+                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 font-mono text-xs text-white focus:border-[#e06e87] focus:outline-none"
+                />
+              </label>
+              <label className="block text-xs text-neutral-400">
+                App Secret
+                <input
+                  type="password"
+                  value={ppAppSecret}
+                  onChange={(e) => setPpAppSecret(e.target.value)}
+                  placeholder={ppHasSecret ? '已保存（留空保持不变）' : '输入 64 位 App Secret'}
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 font-mono text-xs text-white focus:border-[#e06e87] focus:outline-none"
+                />
+              </label>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-xs text-neutral-400">
+                  <span>回调地址 (Callback URL)</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPpCallbackUrl(`${window.location.origin}/api/auth/passport/callback`)
+                      }
+                      className="text-[11px] text-[#e06e87] hover:underline"
+                    >
+                      填入当前地址
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const val =
+                          ppCallbackUrl.trim() ||
+                          `${window.location.origin}/api/auth/passport/callback`;
+                        await navigator.clipboard.writeText(val);
+                        flash('已复制回调地址', 'ok');
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] text-neutral-300 hover:text-white"
+                    >
+                      <Copy className="h-3 w-3" /> 复制
+                    </button>
+                  </div>
+                </div>
+                <input
+                  value={ppCallbackUrl}
+                  onChange={(e) => setPpCallbackUrl(e.target.value)}
+                  placeholder={`${window.location.origin}/api/auth/passport/callback`}
+                  className="w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 font-mono text-xs text-white focus:border-[#e06e87] focus:outline-none"
+                />
+                <p className="text-[11px] text-neutral-500">
+                  留空时将自动根据请求域名生成；请确保该精确 URL 已添加到 MIAOMC Passport 开放平台应用的{' '}
+                  <code className="text-neutral-300">callback_urls</code> 白名单。
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-400">
+                <span>允许登录的 Subject ID 白名单（可选，留空允许所有授权用户）</span>
+                {authStatus?.user?.method === 'passport' && authStatus.user.subject_id && (
+                  <button
+                    type="button"
+                    onClick={() => setPpAllowedSubjects(authStatus.user?.subject_id || '')}
+                    className="text-[11px] text-[#e06e87] hover:underline"
+                  >
+                    仅允许当前账号 ({authStatus.user.subject_id})
+                  </button>
+                )}
+              </div>
+              <textarea
+                rows={2}
+                value={ppAllowedSubjects}
+                onChange={(e) => setPpAllowedSubjects(e.target.value)}
+                placeholder="每行一个或逗号分隔的 subject_id UUID..."
+                className="w-full rounded-xl border border-white/10 bg-[#121212] px-3 py-2 font-mono text-xs text-white focus:border-[#e06e87] focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                disabled={ppSaving}
+                onClick={async () => {
+                  setPpSaving(true);
+                  try {
+                    await api.savePassportConfig({
+                      enabled: ppEnabled,
+                      apiBase: ppApiBase,
+                      appId: ppAppId,
+                      appSecret: ppAppSecret || undefined,
+                      callbackUrl: ppCallbackUrl,
+                      allowedSubjects: ppAllowedSubjects,
+                    });
+                    setPpAppSecret('');
+                    flash(
+                      ppEnabled
+                        ? 'MIAOMC Passport 配置已保存并启用'
+                        : 'MIAOMC Passport 配置已保存（未启用）',
+                      'ok'
+                    );
+                    await Promise.all([loadAll(), refreshAuth()]);
+                  } catch (err) {
+                    flash(`保存 Passport 配置失败：${(err as Error).message}`, 'err');
+                  } finally {
+                    setPpSaving(false);
+                  }
+                }}
+                className="rounded-xl bg-[#e06e87] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#ea859b] disabled:opacity-50"
+              >
+                {ppSaving ? '保存中...' : '保存 Passport 设置'}
+              </button>
+              <button
+                type="button"
+                disabled={ppTesting}
+                onClick={async () => {
+                  setPpTesting(true);
+                  try {
+                    const res = await api.testPassportConfig({
+                      apiBase: ppApiBase,
+                      appId: ppAppId,
+                      appSecret: ppAppSecret || undefined,
+                      callbackUrl: ppCallbackUrl,
+                    });
+                    flash(res.message, res.ok ? 'ok' : 'err');
+                  } catch (err) {
+                    flash(`测试连接失败：${(err as Error).message}`, 'err');
+                  } finally {
+                    setPpTesting(false);
+                  }
+                }}
+                className="rounded-xl border border-white/10 bg-[#121212] px-4 py-2.5 text-sm text-white hover:bg-[#2c2c2c] disabled:opacity-50"
+              >
+                {ppTesting ? '测试中...' : '测试连接'}
+              </button>
+              {ppActive && (
+                <button
+                  type="button"
+                  disabled={ppSaving}
+                  onClick={async () => {
+                    setPpSaving(true);
+                    try {
+                      await api.savePassportConfig({ enabled: false });
+                      setPpAppSecret('');
+                      flash('已断开 MIAOMC Passport，登录页已切回 Token 访问密钥模式', 'ok');
+                      await Promise.all([loadAll(), refreshAuth()]);
+                    } catch (err) {
+                      flash(`断开失败：${(err as Error).message}`, 'err');
+                    } finally {
+                      setPpSaving(false);
+                    }
+                  }}
+                  className="rounded-xl border border-rose-700/50 bg-rose-950/40 px-4 py-2.5 text-sm text-rose-200 hover:bg-rose-900/50 disabled:opacity-50"
+                >
+                  断开连接
+                </button>
+              )}
+            </div>
+          </div>
+
           {/* Card 1: Web Access Key & API Bearer Key */}
           <div className="min-w-0 space-y-4 rounded-2xl border border-white/10 bg-[#212121] p-4 sm:p-6">
             <div>

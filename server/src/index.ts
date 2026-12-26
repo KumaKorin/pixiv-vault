@@ -41,6 +41,7 @@ async function bootstrap() {
       },
       security: [{ bearerAuth: [] }],
       tags: [
+        { name: 'Auth', description: 'Authentication, Web/API keys, and MIAOMC Passport' },
         { name: 'Artworks', description: 'Artwork archive, search, and manual save' },
         { name: 'Media', description: 'Thumbnails and decrypted media streaming' },
         { name: 'Artists', description: 'Followed artists and profile sync' },

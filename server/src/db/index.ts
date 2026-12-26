@@ -133,6 +133,22 @@ export function initDatabase(): void {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS passport_sessions (
+      session_id TEXT PRIMARY KEY,
+      subject_id TEXT NOT NULL,
+      subject_type TEXT NOT NULL DEFAULT 'user',
+      subject_name TEXT NOT NULL DEFAULT '',
+      required_data_json TEXT NOT NULL DEFAULT '{}',
+      introspect_token_enc TEXT NOT NULL,
+      session_version TEXT NOT NULL DEFAULT '1',
+      last_verified_at INTEGER NOT NULL,
+      token_expires_at INTEGER NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_passport_sessions_subject ON passport_sessions(subject_id);
   `);
 
   // Safe schema migrations for existing databases
@@ -308,6 +324,12 @@ export function initDatabase(): void {
     web_access_key_hash: '',
     api_bearer_key_hash: '',
     auth_session_version: '1',
+    passport_enabled: '',
+    passport_api_base: '',
+    passport_app_id: '',
+    passport_app_secret_enc: '',
+    passport_callback_url: '',
+    passport_allowed_subjects: '',
     proxy_type: 'none',
     proxy_host: '127.0.0.1',
     proxy_port: '7890',

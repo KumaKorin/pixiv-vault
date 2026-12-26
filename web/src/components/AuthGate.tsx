@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { BookMarked, KeyRound, Lock, ShieldCheck, Sparkles } from 'lucide-react';
-import { api } from '../api/client';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { BookMarked, KeyRound, Lock, LogIn, ShieldCheck, Sparkles } from 'lucide-react';
+import { api, type AuthStatus } from '../api/client';
 
 function randomTokenHex(bytes = 24): string {
   const arr = new Uint8Array(bytes);
@@ -8,10 +8,25 @@ function randomTokenHex(bytes = 24): string {
   return Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+interface AuthContextValue {
+  status: AuthStatus | null;
+  refreshAuth: () => Promise<void>;
+  logout: () => Promise<void>;
+}
+
+export const AuthContext = createContext<AuthContextValue>({
+  status: null,
+  refreshAuth: async () => {},
+  logout: async () => {},
+});
+
+export function useAuth(): AuthContextValue {
+  return useContext(AuthContext);
+}
+
 export function AuthGate({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
-  const [setupCompleted, setSetupCompleted] = useState(true);
-  const [authenticated, setAuthenticated] = useState(true);
+  const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
 
   // Onboarding state
   const [enableWebKey, setEnableWebKey] = useState(false);
@@ -24,22 +39,62 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const checkStatus = async () => {
-    setLoading(true);
+  const checkStatus = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setLoading(true);
     try {
       const st = await api.getAuthStatus();
-      setSetupCompleted(st.setup_completed);
-      setAuthenticated(st.authenticated);
+      setAuthStatus(st);
     } catch {
-      // ignore
+      // ignore transient status errors
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await api.logout();
+    } finally {
+      await checkStatus(false);
+    }
+  }, [checkStatus]);
 
   useEffect(() => {
-    checkStatus();
-  }, []);
+    // Surface Passport callback errors returned via query string, then clean URL
+    const params = new URLSearchParams(window.location.search);
+    const passportError = params.get('passport_error');
+    if (passportError) {
+      setError(passportError);
+      params.delete('passport_error');
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+    }
+
+    checkStatus(true);
+  }, [checkStatus]);
+
+  useEffect(() => {
+    const handleAuthRefresh = () => {
+      checkStatus(false);
+    };
+    window.addEventListener('pv:unauthorized', handleAuthRefresh);
+    window.addEventListener('pv:auth-changed', handleAuthRefresh);
+    return () => {
+      window.removeEventListener('pv:unauthorized', handleAuthRefresh);
+      window.removeEventListener('pv:auth-changed', handleAuthRefresh);
+    };
+  }, [checkStatus]);
+
+  const setupCompleted = authStatus?.setup_completed ?? true;
+  const authenticated = authStatus?.authenticated ?? true;
+  const passportEnabled = authStatus?.passport_enabled ?? false;
+
+  const contextValue: AuthContextValue = {
+    status: authStatus,
+    refreshAuth: () => checkStatus(false),
+    logout,
+  };
 
   if (loading) {
     return (
@@ -70,7 +125,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           enableApiKey,
           apiKey: apiKey.trim(),
         });
-        await checkStatus();
+        await checkStatus(false);
       } catch (err) {
         setError((err as Error).message);
       } finally {
@@ -95,6 +150,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
               </p>
             </div>
           </div>
+
+          {passportEnabled && (
+            <div className="rounded-xl border border-emerald-700/50 bg-emerald-950/40 px-3.5 py-2.5 text-xs text-emerald-200">
+              检测到已通过环境变量连接 MIAOMC Passport。完成引导后，前端登录页将默认使用 MIAOMC Passport 登录。
+            </div>
+          )}
 
           {error && (
             <div className="rounded-xl border border-rose-700/60 bg-rose-950/60 px-3.5 py-2 text-xs text-rose-200">
@@ -185,8 +246,48 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   }
 
-  // 2. Lock Screen (when Web Access Key is enabled and not logged in)
+  // 2. Login Screen
   if (!authenticated) {
+    // 2A. MIAOMC Passport is connected -> show ONLY Passport login
+    if (passportEnabled) {
+      const handlePassportLogin = () => {
+        const returnTo = `${window.location.pathname}${window.location.search}`;
+        window.location.href = `/api/auth/passport/login?returnTo=${encodeURIComponent(returnTo)}`;
+      };
+
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-[#121212] p-4">
+          <div className="pv-modal-panel w-full max-w-sm space-y-5 rounded-3xl border border-white/10 bg-[#212121] p-7 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#e06e87]/15 text-[#e06e87]">
+                <BookMarked className="h-5 w-5" />
+              </span>
+              <div>
+                <h1 className="text-lg font-bold text-white">Pixiv Vault</h1>
+                <p className="text-xs text-neutral-400">使用 MIAOMC Passport 登录</p>
+              </div>
+            </div>
+
+            {error && (
+              <div className="rounded-xl border border-rose-700/60 bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
+                {error}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handlePassportLogin}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#e06e87] py-2.5 text-sm font-semibold text-white shadow-sm shadow-[#e06e87]/25 transition hover:bg-[#ea859b]"
+            >
+              <LogIn className="h-4 w-4" />
+              使用 MIAOMC Passport 登录
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    // 2B. Passport is NOT connected -> show ONLY Token (Web Access Key) login
     const handleLogin = async (e: React.FormEvent) => {
       e.preventDefault();
       setError('');
@@ -194,7 +295,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       try {
         await api.loginWithKey(loginKey);
         setLoginKey('');
-        await checkStatus();
+        await checkStatus(false);
       } catch (err) {
         setError((err as Error).message);
       } finally {
@@ -245,5 +346,5 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   }
 
-  return <>{children}</>;
+  return <AuthContext.Provider value={contextValue}>{children}</AuthContext.Provider>;
 }

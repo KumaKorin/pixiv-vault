@@ -110,6 +110,34 @@ export interface Artist {
   last_fetched_at: string | null;
 }
 
+export interface AuthUser {
+  method: 'passport' | 'web_key' | 'api_bearer' | 'none';
+  subject_id?: string;
+  subject_type?: 'user' | 'profile';
+  subject_name?: string;
+  player_uuid?: string | null;
+  player_name?: string | null;
+}
+
+export interface AuthStatus {
+  setup_completed: boolean;
+  web_auth_enabled: boolean;
+  api_auth_enabled: boolean;
+  passport_enabled: boolean;
+  authenticated: boolean;
+  user: AuthUser | null;
+}
+
+export interface PassportConfigResponse {
+  enabled: boolean;
+  managed_by_env: boolean;
+  api_base: string;
+  app_id: string;
+  has_app_secret: boolean;
+  callback_url: string;
+  allowed_subjects: string;
+}
+
 export interface SyncJob {
   id: number;
   job_type: string;
@@ -133,6 +161,9 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
   });
   const data = await res.json();
   if (!res.ok) {
+    if (res.status === 401 && url !== '/api/auth/login') {
+      window.dispatchEvent(new CustomEvent('pv:unauthorized'));
+    }
     throw new Error(data.error || `HTTP ${res.status}`);
   }
   return data as T;
@@ -271,13 +302,7 @@ export const api = {
     }),
   testProxy: () => req<{ ok: boolean; message: string }>('/api/settings/test-proxy', { method: 'POST' }),
 
-  getAuthStatus: () =>
-    req<{
-      setup_completed: boolean;
-      web_auth_enabled: boolean;
-      api_auth_enabled: boolean;
-      authenticated: boolean;
-    }>('/api/auth/status'),
+  getAuthStatus: () => req<AuthStatus>('/api/auth/status'),
   completeSetup: (body: {
     enableWebKey: boolean;
     webKey?: string;
@@ -293,4 +318,28 @@ export const api = {
     enableApiKey?: boolean;
     apiKey?: string;
   }) => req<{ ok: boolean }>('/api/auth/keys', { method: 'PUT', body: JSON.stringify(body) }),
+  getPassportConfig: () => req<PassportConfigResponse>('/api/auth/passport/config'),
+  savePassportConfig: (body: {
+    enabled: boolean;
+    apiBase?: string;
+    appId?: string;
+    appSecret?: string;
+    callbackUrl?: string;
+    allowedSubjects?: string;
+    clearSecret?: boolean;
+  }) =>
+    req<{ ok: boolean; enabled: boolean }>('/api/auth/passport/config', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  testPassportConfig: (body?: {
+    apiBase?: string;
+    appId?: string;
+    appSecret?: string;
+    callbackUrl?: string;
+  }) =>
+    req<{ ok: boolean; message: string; callbackUrl?: string; requestId?: string }>(
+      '/api/auth/passport/test',
+      { method: 'POST', body: JSON.stringify(body || {}) }
+    ),
 };

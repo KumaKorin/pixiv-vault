@@ -67,6 +67,16 @@ export const config = {
   appSecret: process.env.APP_SECRET!,
   dataDir: DATA_DIR,
   ffmpegPath: process.env.FFMPEG_PATH || 'ffmpeg',
+  passport: {
+    enabledEnv: process.env.PASSPORT_ENABLED, // '1' | '0' | undefined
+    apiBase: (process.env.PASSPORT_API_BASE || 'https://passport.miaomc.cn/api/v1')
+      .trim()
+      .replace(/\/+$/, ''),
+    appId: (process.env.PASSPORT_APP_ID || '').trim(),
+    appSecret: (process.env.PASSPORT_APP_SECRET || '').trim(),
+    callbackUrl: (process.env.PASSPORT_CALLBACK_URL || '').trim(),
+    allowedSubjects: (process.env.PASSPORT_ALLOWED_SUBJECTS || '').trim(),
+  },
 };
 
 fs.mkdirSync(config.dataDir, { recursive: true });

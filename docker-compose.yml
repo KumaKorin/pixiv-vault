@@ -12,5 +12,12 @@ services:
       - FFMPEG_PATH=ffmpeg
       # 建议取消注释并固定你自己的 64 位随机 Hex 密钥，避免重建容器后密钥变化
       # - APP_SECRET=your_64_char_random_hex_secret_here
+      # 可选：通过环境变量托管 MIAOMC Passport 登录配置
+      # - PASSPORT_ENABLED=1
+      # - PASSPORT_API_BASE=https://passport.miaomc.cn/api/v1
+      # - PASSPORT_APP_ID=your-passport-app-uuid
+      # - PASSPORT_APP_SECRET=your-passport-app-secret
+      # - PASSPORT_CALLBACK_URL=https://your-domain.com/api/auth/passport/callback
+      # - PASSPORT_ALLOWED_SUBJECTS=
     volumes:
       - ./data:/app/data

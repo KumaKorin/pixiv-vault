@@ -14,6 +14,7 @@ import {
   FileText,
   KeyRound,
   LayoutGrid,
+  LogOut,
   Menu,
   Shield,
   Users,
@@ -23,13 +24,14 @@ import {
 import { GalleryPage } from './pages/GalleryPage';
 import { ArtworkDetailPage } from './pages/ArtworkDetailPage';
 import { SettingsPage } from './pages/SettingsPage';
-import { AuthGate } from './components/AuthGate';
+import { AuthGate, useAuth } from './components/AuthGate';
 
 function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { pathname } = useLocation();
   const [searchParams] = useSearchParams();
   const activeTab = searchParams.get('tab') || 'accounts';
   const [archivedTotal, setArchivedTotal] = useState<number | null>(null);
+  const { status: authStatus, logout } = useAuth();
 
   useEffect(() => {
     fetch('/api/artworks?sfw=0&limit=1')
@@ -126,7 +128,35 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
       </div>
 
       {/* Footer */}
-      <div className="border-t border-white/10 pt-3">
+      <div className="space-y-2 border-t border-white/10 pt-3">
+        {authStatus?.user?.method === 'passport' && (
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-[#212121] px-3 py-2">
+            <div className="min-w-0">
+              <div className="truncate text-xs font-semibold text-white">
+                {authStatus.user.subject_name || 'Passport 用户'}
+              </div>
+              <div className="truncate text-[10px] text-neutral-400">MIAOMC Passport</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => logout()}
+              title="退出登录"
+              className="shrink-0 rounded-lg p-1.5 text-neutral-400 transition hover:bg-[#2c2c2c] hover:text-rose-300"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+        {authStatus?.web_auth_enabled && authStatus?.user?.method === 'web_key' && (
+          <button
+            type="button"
+            onClick={() => logout()}
+            className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-neutral-300 transition hover:bg-[#2a2a2a] hover:text-rose-300"
+          >
+            <LogOut className="h-4 w-4" />
+            <span>退出登录</span>
+          </button>
+        )}
         <a
           href="/docs"
           target="_blank"
